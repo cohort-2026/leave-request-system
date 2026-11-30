@@ -1,6 +1,6 @@
 import { Router, type Request, type Response } from "express";
 import jwt from "jsonwebtoken";
-import { mockPayAllowed } from "../companies/signup.js";
+import { mockSsoAllowed } from "../companies/signup.js";
 import { pool } from "../db.js";
 import {
   exchangeMockOidcCodeForUser,
@@ -294,7 +294,7 @@ companySsoRouter.put(
 );
 
 async function startSso(identifier: string, req: Request, res: Response) {
-  if (!mockPayAllowed()) {
+  if (!mockSsoAllowed()) {
     res.status(503).json({ error: MOCK_SSO_DISABLED });
     return;
   }
@@ -354,7 +354,7 @@ authSsoRouter.get("/sso/start", async (req, res) => {
 });
 
 authSsoRouter.get("/sso/mock/authorize", async (req, res) => {
-  if (!mockPayAllowed()) {
+  if (!mockSsoAllowed()) {
     res.status(503).json({ error: MOCK_SSO_DISABLED });
     return;
   }
@@ -380,7 +380,7 @@ authSsoRouter.get("/sso/mock/authorize", async (req, res) => {
 });
 
 authSsoRouter.get("/sso/callback", async (req, res) => {
-  if (!mockPayAllowed()) {
+  if (!mockSsoAllowed()) {
     res.status(503).json({ error: MOCK_SSO_DISABLED });
     return;
   }
