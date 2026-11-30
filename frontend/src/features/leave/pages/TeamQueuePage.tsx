@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { PageShell } from '../../../app/layouts/PageShell'
+import { useAuth } from '../../../app/providers/useAuth'
 import { Avatar, AvatarFallback } from '../../../components/ui/avatar'
 import { Badge } from '../../../components/ui/badge'
 import { Button } from '../../../components/ui/button'
@@ -64,6 +65,8 @@ function oldestFirst(left: TeamQueueItem, right: TeamQueueItem) {
 }
 
 export function TeamQueuePage() {
+  const { session } = useAuth()
+  const canSeeHrTab = session?.role === 'company_admin'
   const [queue, setQueue] = useState<TeamQueueItem[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
@@ -158,7 +161,8 @@ export function TeamQueuePage() {
         value={tab}
         onValueChange={(value) => {
           if (
-            (value === 'waiting' || value === 'awaiting_hr') &&
+            (value === 'waiting' ||
+              (value === 'awaiting_hr' && canSeeHrTab)) &&
             value !== tab
           ) {
             setLoading(true)
@@ -177,9 +181,9 @@ export function TeamQueuePage() {
               </Badge>
             ) : null}
           </TabsTrigger>
-          <TabsTrigger value="awaiting_hr">
-            Awaiting HR
-          </TabsTrigger>
+          {canSeeHrTab ? (
+            <TabsTrigger value="awaiting_hr">Awaiting HR</TabsTrigger>
+          ) : null}
         </TabsList>
         <TabsContent value={tab} className="mt-4 space-y-4">
           <Card>

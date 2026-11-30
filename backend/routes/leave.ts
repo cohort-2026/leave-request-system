@@ -47,6 +47,7 @@ import {
   type DayHalf,
   type WorkingDayFlags,
 } from "../leave/workingDays.js";
+import { requiresHrReview } from "../leave/approvalChain.js";
 import { hasOverlappingLeaveRequest } from "../leave/overlap.js";
 import {
   firstBlockWarning,
@@ -269,6 +270,19 @@ async function getCalendarForRange(
   };
 }
 
+async function getCompanyWorkingCalendar(companyId: number) {
+  const calendar = await getCalendarForRange(
+    companyId,
+    "1900-01-01",
+    "2100-01-01",
+    pool,
+  );
+  return {
+    flags: calendar.settings,
+    holidays: calendar.holidays.map((holiday) => holiday.date),
+  };
+}
+
 function workingDaysBetween(
   startDate: string,
   endDate: string,
@@ -381,6 +395,79 @@ async function findReviewer(
     };
   }
   return null;
+}
+
+async function findHrReviewer(
+  companyId: number,
+  employeeUserId: number,
+  excludeUserId: number,
+  actorUserId: number,
+  executor: Queryable,
+): Promise<{ id: number; email: string; name: string } | null> {
+  const excluded = [...new Set([employeeUserId, excludeUserId, actorUserId])];
+  const result = await executor.query<{
+    id: number;
+    email: string;
+    name: string;
+  }>(
+    `SELECT id, email, COALESCE(display_name, email) AS name
+     FROM users
+     WHERE company_id = $1
+       AND role = 'company_admin'
+       AND status = 'active'
+       AND NOT (id = ANY($2::int[]))
+     ORDER BY id
+     LIMIT 1`,
+    [companyId, excluded],
+  );
+  return result.rows[0] ?? null;
+}
+
+async function loadApprovalSteps(companyId: number, leaveRequestId: number) {
+  const result = await pool.query<{
+    step_number: number;
+    step_kind: "manager" | "hr";
+    status: "pending" | "waiting" | "approved" | "skipped";
+    assignee_user_id: number | null;
+    assignee_name: string | null;
+    acted_by_name: string | null;
+    on_behalf_of_name: string | null;
+    acted_at: Date | null;
+  }>(
+    `SELECT
+       step.step_number,
+       step.step_kind,
+       step.status,
+       step.assignee_user_id,
+       COALESCE(assignee.display_name, assignee.email) AS assignee_name,
+       COALESCE(actor.display_name, actor.email) AS acted_by_name,
+       COALESCE(on_behalf.display_name, on_behalf.email) AS on_behalf_of_name,
+       step.acted_at
+     FROM leave_approval_steps AS step
+     LEFT JOIN users AS assignee
+       ON assignee.id = step.assignee_user_id
+      AND assignee.company_id = step.company_id
+     LEFT JOIN users AS actor
+       ON actor.id = step.acted_by_user_id
+      AND actor.company_id = step.company_id
+     LEFT JOIN users AS on_behalf
+       ON on_behalf.id = step.acted_on_behalf_of_user_id
+      AND on_behalf.company_id = step.company_id
+     WHERE step.company_id = $1
+       AND step.leave_request_id = $2
+     ORDER BY step.step_number`,
+    [companyId, leaveRequestId],
+  );
+  return result.rows.map((row) => ({
+    stepNumber: row.step_number,
+    kind: row.step_kind,
+    status: row.status,
+    assigneeUserId: row.assignee_user_id,
+    assigneeName: row.assignee_name,
+    actedByName: row.acted_by_name,
+    onBehalfOfName: row.on_behalf_of_name,
+    actedAt: row.acted_at ? row.acted_at.toISOString() : null,
+  }));
 }
 
 async function findDocumentNotifyReviewer(

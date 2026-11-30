@@ -1,4 +1,4 @@
--- Add manager approval rows for pending requests that predate the S10 chain.
+-- S10: add manager approval rows for pending requests that predate the chain (#280).
 
 BEGIN;
 

@@ -38,6 +38,7 @@ psql "$DATABASE_URL" -f sql/032_approval_chain.sql
 psql "$DATABASE_URL" -f sql/033_notifications.sql
 psql "$DATABASE_URL" -f sql/034_reports.sql
 psql "$DATABASE_URL" -f sql/035_leave_on_behalf.sql
+psql "$DATABASE_URL" -f sql/036_s10_approval_step_backfill.sql
 ```
 
 `003_login_totp.sql` adds login challenges, encrypted TOTP secrets, and hashed recovery codes. It also drops `login_otp_tokens` if that table exists from an earlier emailed-OTP experiment.
@@ -115,6 +116,8 @@ psql "$DATABASE_URL" -f sql/035_leave_on_behalf.sql
 `034_reports.sql` (issue #276; ticket file name `032_reports.sql`) adds `users.employee_number`, `users.daily_rate_zar` (HR-only in the API), and `report_exports` for payroll/balances/liability export audit.
 
 `035_leave_on_behalf.sql` (issue #334; ticket file name `031_leave_on_behalf.sql`) adds `leave_requests.submitted_by_user_id` (the actor who booked the leave; `employee_user_id` remains the person the leave is for). Existing rows are backfilled to `employee_user_id`. Deleting the actor sets the column to null and leaves the request in place.
+
+`036_s10_approval_step_backfill.sql` (issue #280) inserts a pending manager `leave_approval_steps` row for existing `pending` requests that already have a reviewer, so the S10 chain can advance those requests without a duplicate SQL number (035 is leave-on-behalf).
 
 ## Demo password
 
