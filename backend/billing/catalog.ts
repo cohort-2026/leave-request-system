@@ -5,6 +5,9 @@ export const VAT_NOTE =
 
 export type PlanCode = "starter" | "growth" | "business";
 
+export const SELECTABLE_PLAN_CODE: PlanCode = "starter";
+export const PLAN_COMING_SOON = "Coming soon — choose Starter";
+
 export type Plan = {
   code: PlanCode;
   name: string;
@@ -29,6 +32,10 @@ export type PlanQuote = Plan & {
 
 export function isPlanCode(value: string): value is PlanCode {
   return PLANS.some((plan) => plan.code === value);
+}
+
+export function isSelectablePlanCode(value: string): value is PlanCode {
+  return value === SELECTABLE_PLAN_CODE;
 }
 
 export function formatZarCents(cents: number): string {
@@ -61,6 +68,7 @@ export function quotePlan(code: string): PlanQuote | null {
 export function publicPlans() {
   return PLANS.map((plan) => {
     const quote = quotePlan(plan.code)!;
+    const selectable = isSelectablePlanCode(plan.code);
     return {
       code: quote.code,
       name: quote.name,
@@ -69,6 +77,8 @@ export function publicPlans() {
       seatLimit: quote.seatLimit,
       currency: CURRENCY,
       vatNote: VAT_NOTE,
+      comingSoon: !selectable,
+      selectable,
     };
   });
 }

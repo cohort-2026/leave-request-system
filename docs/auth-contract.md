@@ -41,10 +41,10 @@ Open staff signup is closed. This address always returns **400** and does **not*
 
 ### `POST /api/companies/signup` — anyone
 
-Body: `{ "companyName", "email", "password", "displayName", "planCode" }`. Extra fields such as `role` are ignored. `planCode` is `starter` (default), `growth`, or `business`. This stores a **checkout** for one hour. It does **not** create a company or user and does **not** set a cookie. Complete it with `POST /api/companies/signup/mock-pay` (local) until a live payment sandbox is wired.
+Body: `{ "companyName", "email", "password", "displayName", "planCode" }`. Extra fields such as `role` are ignored. `planCode` defaults to `starter`. Growth and Business stay in the catalog as coming soon and return **400** `Coming soon — choose Starter`. This stores a **checkout** for one hour. It does **not** create a company or user and does **not** set a cookie. Complete it with `POST /api/companies/signup/mock-pay` (local) until a live payment sandbox is wired.
 
 - 201 `{ checkoutToken, email, companyName, plan, amountCents, vatCents, totalCents, currency, amountLabel, vatLabel, totalLabel, expiresAt }`
-- 400 missing / invalid email, empty display name, company name outside 2–80 characters, password shorter than 8 or longer than 1024, unknown plan
+- 400 missing / invalid email, empty display name, company name outside 2–80 characters, password shorter than 8 or longer than 1024, unknown plan, or a plan that is coming soon
 - 503 `{ "error": "Company signup is not available yet." }` if companies or billing SQL has not been applied
 
 ### `POST /api/companies/signup/mock-pay` — anyone, local only
@@ -52,7 +52,7 @@ Body: `{ "companyName", "email", "password", "displayName", "planCode" }`. Extra
 Body: `{ "token" }` from the checkout. Creates the `companies` row (`status: "active"`), a `company_admin` with `status: "pending_verification"`, an `active` subscription for the chosen plan, and a paid ZAR invoice (ex-VAT + 15% VAT). Slug is derived from the company name. Does **not** set a cookie. Sends the verification email. Refused when `NODE_ENV === "production"`. Card numbers are not accepted.
 
 - 201 public user plus `{ company, subscription, invoice }`
-- 400 invalid, expired, or already completed checkout
+- 400 invalid, expired, already completed, or a Growth/Business checkout
 - 500 if the verification email could not be sent (the company and user rows still exist; they can resend)
 - 503 production, or tables missing
 
