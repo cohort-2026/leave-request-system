@@ -37,6 +37,7 @@ psql "$DATABASE_URL" -f sql/031_medical_document_rule.sql
 psql "$DATABASE_URL" -f sql/032_approval_chain.sql
 psql "$DATABASE_URL" -f sql/033_notifications.sql
 psql "$DATABASE_URL" -f sql/034_reports.sql
+psql "$DATABASE_URL" -f sql/035_s10_approval_step_backfill.sql
 ```
 
 `003_login_totp.sql` adds login challenges, encrypted TOTP secrets, and hashed recovery codes. It also drops `login_otp_tokens` if that table exists from an earlier emailed-OTP experiment.
@@ -97,7 +98,7 @@ psql "$DATABASE_URL" -f sql/034_reports.sql
 
 `026_policy_holidays.sql` adds the leave-type `colour` token and seeds colours for existing starter types (Annual: violet, Sick: rose, Family responsibility: amber, Unpaid: slate, Study: sky). It also adds `public_holidays.source` (default `custom`; ZA-seeded holidays use `za`) and nullable `public_holidays.actual_date` for observed dates.
 
-`027_s1_balances.sql` (issues 251 and 256) adds leave-type balance and cycle settings, backfills each balance's entitlement, stores half-day amounts at one decimal place, and seeds missing balances for active company members. Pending leave is calculated from pending requests rather than stored in the balance row.
+`027_s1_balances.sql` (issues 251 and 256) adds leave-type balance and cycle settings, backfills each balance's entitlement, stores half-day amounts at one decimal place, and seeds missing balances for active company members. Pending leave (including `pending_hr`) is calculated from requests rather than stored in the balance row.
 
 `028_company_branding.sql` adds company slogan, brand colours, a manual-colour flag, and a BYTEA logo (plus the same fields on `signup_checkouts` so appearance chosen at signup is applied when the company is created). The product default stays emerald when these columns are null.
 
@@ -112,6 +113,8 @@ psql "$DATABASE_URL" -f sql/034_reports.sql
 `033_notifications.sql` (issue #275; ticket file name `029_notifications.sql`) creates `notifications`, `notification_prefs`, and `outbox`. Outbox `channel` is `email` (later `slack` / `push` simulated). Outbox `status` is `queued`, `sent`, `failed`, or `simulated`.
 
 `034_reports.sql` (issue #276; ticket file name `032_reports.sql`) adds `users.employee_number`, `users.daily_rate_zar` (HR-only in the API), and `report_exports` for payroll/balances/liability export audit.
+
+`035_s10_approval_step_backfill.sql` seeds manager approval-step rows for pending requests that existed before the S10 approval workflow was deployed.
 
 ## Demo password
 

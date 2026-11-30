@@ -36,6 +36,7 @@ export type MyLeaveRequest = {
   hasStarted?: boolean
   canWithdraw?: boolean
   canCancel?: boolean
+  approvalSteps?: ApprovalStep[]
   cancelBalance?: {
     hasBalance: boolean
     before: number | null
@@ -245,10 +246,30 @@ export type TeamQueueItem = {
   balanceAfter?: number | null
   clashCount?: number | null
   documentRequired?: boolean
+  waitingWorkingDays?: number
+  escalationDue?: boolean
+  currentStepKind?: 'manager' | 'hr' | null
 }
 
-export function fetchTeamQueue(): Promise<TeamQueueItem[]> {
-  return apiRequest<TeamQueueItem[]>('/api/team/queue')
+export type ApprovalStep = {
+  stepNumber: number
+  kind: 'manager' | 'hr'
+  status: 'pending' | 'waiting' | 'approved' | 'skipped'
+  assigneeUserId: number | null
+  assigneeName: string | null
+  actedByName: string | null
+  onBehalfOfName: string | null
+  actedAt: string | null
+}
+
+export type TeamQueueTab = 'waiting' | 'awaiting_hr'
+
+export function fetchTeamQueue(
+  tab: TeamQueueTab = 'waiting',
+): Promise<TeamQueueItem[]> {
+  return apiRequest<TeamQueueItem[]>(
+    `/api/team/queue?tab=${encodeURIComponent(tab)}`,
+  )
 }
 
 export function fetchTeamQueueDetail(id: string): Promise<TeamQueueItem> {

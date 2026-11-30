@@ -179,7 +179,7 @@ export async function loadLeavePolicyWarnings(
          ON users.id = leave_requests.employee_user_id
         AND users.company_id = leave_requests.company_id
        WHERE leave_requests.company_id = $1
-         AND leave_requests.status IN ('pending', 'approved')
+         AND leave_requests.status IN ('pending', 'pending_hr', 'approved')
          AND leave_requests.start_date <= $3::date
          AND leave_requests.end_date >= $2::date
          AND leave_requests.employee_user_id <> $4

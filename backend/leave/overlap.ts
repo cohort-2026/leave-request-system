@@ -14,7 +14,7 @@ export async function hasOverlappingLeaveRequest(
        FROM leave_requests
        WHERE company_id = $1
          AND employee_user_id = $2
-         AND status IN ('pending', 'approved')
+         AND status IN ('pending', 'pending_hr', 'approved')
          AND ($5::integer IS NULL OR id <> $5)
          AND start_date <= $4::date
          AND end_date >= $3::date

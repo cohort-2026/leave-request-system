@@ -21,6 +21,7 @@ import { teamReviewPath } from '../../../shared/constants/paths'
 import {
   approveTeamRequest,
   fetchTeamQueue,
+  type TeamQueueTab,
   type TeamQueueItem,
 } from '../leaveApi'
 
@@ -69,10 +70,11 @@ export function TeamQueuePage() {
   const [actionError, setActionError] = useState<string | null>(null)
   const [approvingId, setApprovingId] = useState<string | null>(null)
   const [leaveTypeFilter, setLeaveTypeFilter] = useState('all')
+  const [tab, setTab] = useState<TeamQueueTab>('waiting')
 
   useEffect(() => {
     let active = true
-    fetchTeamQueue()
+    fetchTeamQueue(tab)
       .then((data) => {
         if (active) {
           setQueue(
@@ -89,6 +91,9 @@ export function TeamQueuePage() {
               balanceAfter: item.balanceAfter,
               clashCount: item.clashCount,
               documentRequired: item.documentRequired,
+              waitingWorkingDays: item.waitingWorkingDays,
+              escalationDue: item.escalationDue,
+              currentStepKind: item.currentStepKind,
             })),
           )
           setError(null)
@@ -104,7 +109,7 @@ export function TeamQueuePage() {
     return () => {
       active = false
     }
-  }, [])
+  }, [tab])
 
   const leaveTypes = useMemo(
     () => [...new Set(queue.map((item) => item.leaveType))].sort(),
@@ -149,9 +154,22 @@ export function TeamQueuePage() {
       </p>
       {error ? <Alert tone="error">{error}</Alert> : null}
       {actionError ? <Alert tone="error">{actionError}</Alert> : null}
-      <Tabs defaultValue="needs-decision" className="w-full">
+      <Tabs
+        value={tab}
+        onValueChange={(value) => {
+          if (
+            (value === 'waiting' || value === 'awaiting_hr') &&
+            value !== tab
+          ) {
+            setLoading(true)
+            setError(null)
+            setTab(value)
+          }
+        }}
+        className="w-full"
+      >
         <TabsList className="w-full justify-start overflow-x-auto sm:w-fit">
-          <TabsTrigger value="needs-decision">
+          <TabsTrigger value="waiting">
             Needs your decision
             {!loading && !error ? (
               <Badge variant="secondary" className="ml-2">
@@ -159,11 +177,11 @@ export function TeamQueuePage() {
               </Badge>
             ) : null}
           </TabsTrigger>
-          <TabsTrigger value="awaiting-hr" disabled>
+          <TabsTrigger value="awaiting_hr">
             Awaiting HR
           </TabsTrigger>
         </TabsList>
-        <TabsContent value="needs-decision" className="mt-4 space-y-4">
+        <TabsContent value={tab} className="mt-4 space-y-4">
           <Card>
             <CardContent className="flex flex-col gap-3 pt-4 sm:flex-row sm:items-center sm:justify-between">
               <div>
@@ -172,7 +190,9 @@ export function TeamQueuePage() {
                     ? 'Loading approvals…'
                     : error
                       ? 'Approvals unavailable'
-                      : `${queue.length} waiting`}
+                      : `${queue.length} ${
+                          tab === 'awaiting_hr' ? 'awaiting HR' : 'waiting'
+                        }`}
                 </p>
                 <p className="text-sm text-muted-foreground">
                   Oldest requests are shown first.
@@ -253,9 +273,18 @@ export function TeamQueuePage() {
                                   : 'working days'}
                               </Badge>
                               <Badge variant="outline">
-                                {getWaitingTime(item.submittedAt) ??
-                                  'Waiting time unavailable'}
+                                {item.waitingWorkingDays !== undefined
+                                  ? `${item.waitingWorkingDays} working ${
+                                      item.waitingWorkingDays === 1 ? 'day' : 'days'
+                                    } waiting`
+                                  : getWaitingTime(item.submittedAt) ??
+                                    'Waiting time unavailable'}
                               </Badge>
+                              {item.escalationDue ? (
+                                <Badge variant="destructive">
+                                  Escalation due
+                                </Badge>
+                              ) : null}
                               <Badge variant="secondary">
                                 Balance after:{' '}
                                 {item.balanceAfter == null
@@ -302,7 +331,7 @@ export function TeamQueuePage() {
                               Review details
                             </Link>
                           ) : null}
-                          {canQuickApprove ? (
+                          {canQuickApprove && tab === 'waiting' ? (
                             <Button
                               type="button"
                               disabled={approvingId !== null}
@@ -322,7 +351,6 @@ export function TeamQueuePage() {
             </ul>
           ) : null}
         </TabsContent>
-        <TabsContent value="awaiting-hr" />
       </Tabs>
     </PageShell>
   )

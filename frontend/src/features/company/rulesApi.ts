@@ -9,6 +9,9 @@ export type CompanyLeaveRules = {
   medicalDocumentAfterWorkingDays: number
   escalateAfterHours: number
   autoApproveAfterHours: number
+  hrStepMinDays: number
+  hrStepUnpaid: boolean
+  escalateAfterDays: number
 }
 
 export function getCompanyLeaveRules() {

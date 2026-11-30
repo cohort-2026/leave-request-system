@@ -181,7 +181,8 @@ export function LeaveDetailPage() {
   const canChange = request.status === 'pending'
   const canWithdraw = request.canWithdraw === true
   const canCancel = request.canCancel === true
-  const isWithdrawal = request.status === 'pending'
+  const isWithdrawal =
+    request.status === 'pending' || request.status === 'pending_hr'
   const cancelBalance = request.cancelBalance
   const cancelDescription = isWithdrawal
     ? 'The reviewer will be notified and your reserved days will be released. You cannot undo this.'
@@ -332,6 +333,38 @@ export function LeaveDetailPage() {
           </CardContent>
         </Card>
       </div>
+
+      {request.approvalSteps && request.approvalSteps.length > 0 ? (
+        <Card>
+          <CardHeader>
+            <CardTitle>Approval steps</CardTitle>
+          </CardHeader>
+          <CardContent className="grid gap-3">
+            {request.approvalSteps.map((step) => (
+              <div
+                key={step.stepNumber}
+                className="flex flex-wrap items-baseline justify-between gap-2 text-sm"
+              >
+                <span className="font-medium">
+                  {step.kind === 'hr' ? 'HR review' : 'Manager review'}
+                </span>
+                <span className="text-muted-foreground">
+                  {step.status === 'approved'
+                    ? `Approved by ${step.actedByName ?? step.assigneeName ?? 'reviewer'}`
+                    : step.status === 'skipped'
+                      ? 'Not completed'
+                      : step.status === 'waiting'
+                        ? 'Waiting for previous step'
+                        : `Assigned to ${step.assigneeName ?? 'reviewer'}`}
+                  {step.onBehalfOfName
+                    ? ` on behalf of ${step.onBehalfOfName}`
+                    : ''}
+                </span>
+              </div>
+            ))}
+          </CardContent>
+        </Card>
+      ) : null}
 
       <Button asChild variant="ghost">
         <Link to={paths.leave}>Back to my leave</Link>

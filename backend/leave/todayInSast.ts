@@ -11,6 +11,10 @@ export function todayInSast(now: Date = new Date()): string {
   return sastDateFormatter.format(now);
 }
 
+export function dateInSast(date: Date): string {
+  return sastDateFormatter.format(date);
+}
+
 export function leaveHasStartedInSast(
   startDate: string,
   now: Date = new Date(),

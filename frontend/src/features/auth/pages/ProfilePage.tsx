@@ -12,6 +12,7 @@ import {
   CardHeader,
   CardTitle,
 } from '../../../components/ui/card'
+import { Separator } from '../../../components/ui/separator'
 import { Input } from '../../../components/ui/input'
 import { Label } from '../../../components/ui/label'
 import { Alert } from '../../../shared/components'
@@ -26,6 +27,12 @@ import {
   updateMe,
   type TotpEnrollmentChallenge,
 } from '../api'
+import {
+  createMyDelegation,
+  getMyDelegations,
+  type ApproverDelegation,
+  type EligibleDelegate,
+} from '../delegationsApi'
 
 const IS_DEV = import.meta.env.DEV
 
@@ -105,6 +112,15 @@ export function ProfilePage() {
   const [totpMessage, setTotpMessage] = useState('')
   const [totpError, setTotpError] = useState('')
   const [totpBusy, setTotpBusy] = useState(false)
+  const [delegations, setDelegations] = useState<ApproverDelegation[]>([])
+  const [eligibleDelegates, setEligibleDelegates] = useState<EligibleDelegate[]>([])
+  const [delegateUserId, setDelegateUserId] = useState('')
+  const [delegationStartsOn, setDelegationStartsOn] = useState('')
+  const [delegationEndsOn, setDelegationEndsOn] = useState('')
+  const [delegationError, setDelegationError] = useState('')
+  const [delegationMessage, setDelegationMessage] = useState('')
+  const [delegationLoading, setDelegationLoading] = useState(true)
+  const [delegationSaving, setDelegationSaving] = useState(false)
 
   useEffect(() => {
     if (session) {
@@ -134,6 +150,31 @@ export function ProfilePage() {
       cancelled = true
     }
   }, [])
+
+  useEffect(() => {
+    if (session?.role !== 'manager' && session?.role !== 'company_admin') return
+    let cancelled = false
+    getMyDelegations()
+      .then((result) => {
+        if (cancelled) return
+        setDelegations(result.delegations)
+        setEligibleDelegates(result.eligibleDelegates)
+      })
+      .catch((error: unknown) => {
+        if (cancelled) return
+        setDelegationError(
+          error instanceof ApiError
+            ? error.message
+            : 'Unable to load your delegations.',
+        )
+      })
+      .finally(() => {
+        if (!cancelled) setDelegationLoading(false)
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [session?.role])
 
   if (!session) {
     return <Navigate to={paths.login} replace />
@@ -232,6 +273,39 @@ export function ProfilePage() {
     }
   }
 
+  async function handleDelegation(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    if (!delegateUserId || delegationSaving) return
+    setDelegationSaving(true)
+    setDelegationError('')
+    setDelegationMessage('')
+    try {
+      const created = await createMyDelegation({
+        delegateUserId: Number(delegateUserId),
+        startsOn: delegationStartsOn,
+        endsOn: delegationEndsOn,
+      })
+      setDelegations((current) =>
+        [...current, created].sort((left, right) =>
+          left.startsOn.localeCompare(right.startsOn),
+        ),
+      )
+      setDelegateUserId('')
+      setDelegationStartsOn('')
+      setDelegationEndsOn('')
+      setDelegationMessage('Delegation saved.')
+      window.dispatchEvent(new Event('team-queue-updated'))
+    } catch (error) {
+      setDelegationError(
+        error instanceof ApiError
+          ? error.message
+          : 'Unable to save this delegation.',
+      )
+    } finally {
+      setDelegationSaving(false)
+    }
+  }
+
   return (
     <PageShell title="Profile" eyebrow={roleLabel[session.role]}>
       <div className="grid gap-6 md:grid-cols-2 md:items-start">
@@ -289,6 +363,110 @@ export function ProfilePage() {
         </Card>
 
         <div className="grid gap-6">
+          {session.role === 'manager' || session.role === 'company_admin' ? (
+            <Card>
+              <CardHeader>
+                <CardTitle>While I’m away</CardTitle>
+                <CardDescription>
+                  Assign another reviewer for a date range. Delegates can review
+                  your team only while the delegation is active.
+                </CardDescription>
+              </CardHeader>
+              <CardContent className="grid gap-4">
+                {delegationError ? (
+                  <Alert tone="error">{delegationError}</Alert>
+                ) : null}
+                {delegationMessage ? (
+                  <Alert tone="success">{delegationMessage}</Alert>
+                ) : null}
+                {delegationLoading ? (
+                  <p className="text-sm text-muted-foreground">
+                    Loading delegations…
+                  </p>
+                ) : delegations.length > 0 ? (
+                  <ul className="m-0 grid list-none gap-3 p-0">
+                    {delegations.map((delegation) => (
+                      <li
+                        key={delegation.id}
+                        className="grid gap-1 text-sm sm:grid-cols-[1fr_auto]"
+                      >
+                        <span className="font-medium">
+                          {delegation.delegateName}
+                        </span>
+                        <span className="text-muted-foreground">
+                          {delegation.startsOn} – {delegation.endsOn}
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                ) : (
+                  <p className="text-sm text-muted-foreground">
+                    No delegations scheduled.
+                  </p>
+                )}
+                {!delegationLoading && eligibleDelegates.length === 0 ? (
+                  <p className="text-sm text-muted-foreground">
+                    No other active manager or HR reviewer is available to
+                    delegate to.
+                  </p>
+                ) : null}
+                <Separator />
+                <form className="grid gap-4" onSubmit={handleDelegation}>
+                  <div className="grid gap-2">
+                    <Label htmlFor="delegationUser">Delegate to</Label>
+                    <select
+                      id="delegationUser"
+                      name="delegationUser"
+                      className="h-10 w-full rounded-md border border-input bg-background px-3 text-sm"
+                      value={delegateUserId}
+                      required
+                      disabled={delegationSaving || eligibleDelegates.length === 0}
+                      onChange={(event) => setDelegateUserId(event.target.value)}
+                    >
+                      <option value="">Choose a manager or HR reviewer</option>
+                      {eligibleDelegates.map((candidate) => (
+                        <option key={candidate.id} value={candidate.id}>
+                          {candidate.name}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div className="grid gap-4 sm:grid-cols-2">
+                    <Field
+                      label="Starts on"
+                      name="delegationStartsOn"
+                      type="date"
+                      max={delegationEndsOn || undefined}
+                      value={delegationStartsOn}
+                      required
+                      disabled={delegationSaving}
+                      onChange={(event) =>
+                        setDelegationStartsOn(event.target.value)
+                      }
+                    />
+                    <Field
+                      label="Ends on"
+                      name="delegationEndsOn"
+                      type="date"
+                      min={delegationStartsOn || undefined}
+                      value={delegationEndsOn}
+                      required
+                      disabled={delegationSaving}
+                      onChange={(event) =>
+                        setDelegationEndsOn(event.target.value)
+                      }
+                    />
+                  </div>
+                  <div>
+                    <Button type="submit" disabled={delegationSaving}>
+                      {delegationSaving ? 'Saving…' : 'Save delegation'}
+                    </Button>
+                  </div>
+                </form>
+              </CardContent>
+            </Card>
+          ) : null}
+
           <form onSubmit={handlePassword}>
             <Card>
               <CardHeader>

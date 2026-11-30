@@ -3,6 +3,7 @@ import { describe, it } from "node:test";
 import { todayInSast } from "./todayInSast.js";
 import {
   countWorkingDays,
+  countWorkingDaysAfter,
   countWorkingDaysPreview,
   type WorkingDayFlags,
 } from "./workingDays.js";
@@ -52,6 +53,28 @@ describe("countWorkingDays", () => {
     );
     assert.equal(preview.workingDays, 4);
     assert.deepEqual(preview.excluded, ["2015-12-16"]);
+  });
+});
+
+describe("countWorkingDaysAfter", () => {
+  it("excludes the submitted date and non-working days", () => {
+    assert.equal(
+      countWorkingDaysAfter(weekdays, [], "2026-11-27", "2026-11-30"),
+      1,
+    );
+    assert.equal(
+      countWorkingDaysAfter(weekdays, [], "2026-11-30", "2026-11-30"),
+      0,
+    );
+    assert.equal(
+      countWorkingDaysAfter(
+        weekdays,
+        ["2026-11-30"],
+        "2026-11-27",
+        "2026-12-01",
+      ),
+      1,
+    );
   });
 });
 

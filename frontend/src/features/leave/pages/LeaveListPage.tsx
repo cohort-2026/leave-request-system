@@ -79,7 +79,9 @@ function formatSubmitted(value: string) {
 
 function matchesTab(request: MyLeaveRequest, tab: LeaveTab, today: string) {
   if (tab === 'all') return true
-  if (tab === 'pending') return request.status === 'pending'
+  if (tab === 'pending') {
+    return request.status === 'pending' || request.status === 'pending_hr'
+  }
   if (tab === 'cancelled') return request.status === 'cancelled'
   if (tab === 'upcoming') {
     return request.status === 'approved' && request.endDate >= today

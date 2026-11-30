@@ -112,3 +112,16 @@ export function countWorkingDays(
     endHalf,
   ).workingDays;
 }
+
+export function countWorkingDaysAfter(
+  workingDays: WorkingDayFlags,
+  holidayDates: readonly string[],
+  start: string,
+  end: string,
+): number {
+  const firstDay = dayNumber(start) + 1;
+  const lastDay = dayNumber(end);
+  if (firstDay > lastDay) return 0;
+  const firstDate = new Date(firstDay * DAY_MS).toISOString().slice(0, 10);
+  return countWorkingDays(workingDays, holidayDates, firstDate, end);
+}
