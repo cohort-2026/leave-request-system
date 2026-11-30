@@ -67,9 +67,16 @@ export function useApprovalCount(role: Role) {
 
     let active = true
     const refreshCount = () => {
-      fetchTeamQueue()
-        .then((items) => {
-          if (active) setApprovalCount(items.length)
+      Promise.all([
+        fetchTeamQueue('waiting'),
+        ...(role === 'company_admin' ? [fetchTeamQueue('awaiting_hr')] : []),
+      ])
+        .then((queues) => {
+          if (active) {
+            setApprovalCount(
+              queues.reduce((count, items) => count + items.length, 0),
+            )
+          }
         })
         .catch(() => {
           if (active) setApprovalCount(null)
@@ -82,7 +89,7 @@ export function useApprovalCount(role: Role) {
       active = false
       window.removeEventListener('team-queue-updated', refreshCount)
     }
-  }, [isManager, pathname])
+  }, [isManager, pathname, role])
 
   return approvalCount
 }

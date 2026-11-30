@@ -53,7 +53,7 @@ const BALANCE_SELECT_SQL = `SELECT
          WHERE request.company_id = leave_types.company_id
            AND request.employee_user_id = $1
            AND request.leave_type_id = leave_types.id
-           AND request.status = 'pending'
+           AND request.status IN ('pending', 'pending_hr')
            AND ($3::INTEGER IS NULL OR request.id <> $3)
        ) AS pending ON true
        WHERE leave_types.company_id = $2

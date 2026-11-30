@@ -7,7 +7,13 @@ import {
   sendMail,
 } from "../mail/index.js";
 import { applyApprovedLeaveToBalance } from "./balances.js";
+import { requiresHrReview } from "./approvalChain.js";
 import { recordEvent } from "./events.js";
+import { dateInSast, todayInSast } from "./todayInSast.js";
+import {
+  countWorkingDaysAfter,
+  type WorkingDayFlags,
+} from "./workingDays.js";
 
 const AUTO_APPROVE_REASON = "Automatically approved after the company timeout";
 
@@ -27,6 +33,9 @@ type DueRequest = {
   employee_email: string;
   employee_name: string;
   leave_type: string;
+  hr_step_min_days: number;
+  hr_step_unpaid: boolean;
+  has_supporting_document: boolean;
 };
 
 type EscalationReviewer = {
@@ -41,6 +50,208 @@ export type EscalationRunResult = {
   skipped: number;
   errors: string[];
 };
+
+type WorkingDayEscalationRequest = {
+  id: number;
+  company_id: number;
+  employee_user_id: number;
+  submitted_at: Date;
+  status: "pending" | "pending_hr";
+  current_step_kind: "manager" | "hr" | null;
+  current_assignee_user_id: number | null;
+  escalate_after_days: number;
+  employee_email: string;
+  employee_name: string;
+  leave_type: string;
+  start_date: string;
+  end_date: string;
+  working_days_count: number;
+};
+
+type CompanyCalendar = {
+  flags: WorkingDayFlags;
+  holidays: string[];
+};
+
+async function loadCompanyCalendar(
+  companyId: number,
+  cache: Map<number, CompanyCalendar>,
+): Promise<CompanyCalendar> {
+  const cached = cache.get(companyId);
+  if (cached) return cached;
+
+  const result = await pool.query<WorkingDayFlags>(
+    `SELECT monday_is_working AS "mondayIsWorking",
+            tuesday_is_working AS "tuesdayIsWorking",
+            wednesday_is_working AS "wednesdayIsWorking",
+            thursday_is_working AS "thursdayIsWorking",
+            friday_is_working AS "fridayIsWorking",
+            saturday_is_working AS "saturdayIsWorking",
+            sunday_is_working AS "sundayIsWorking"
+     FROM companies
+     WHERE id = $1`,
+    [companyId],
+  );
+  const flags = result.rows[0];
+  if (!flags) throw new Error(`Working calendar not found for company ${companyId}`);
+
+  const holidayResult = await pool.query<{ holiday_date: string }>(
+    `SELECT holiday_date::TEXT AS holiday_date
+     FROM public_holidays
+     WHERE company_id = $1`,
+    [companyId],
+  );
+  const calendar = {
+    flags,
+    holidays: holidayResult.rows.map((row) => row.holiday_date),
+  };
+  cache.set(companyId, calendar);
+  return calendar;
+}
+
+export async function runDueWorkingDayEscalations(
+  companyId?: number,
+): Promise<EscalationRunResult> {
+  const result: EscalationRunResult = {
+    escalated: 0,
+    autoApproved: 0,
+    skipped: 0,
+    errors: [],
+  };
+  const candidates = await pool.query<WorkingDayEscalationRequest>(
+    `SELECT lr.id,
+            lr.company_id,
+            lr.employee_user_id,
+            lr.submitted_at,
+            lr.status,
+            current_step.step_kind AS current_step_kind,
+            current_step.assignee_user_id AS current_assignee_user_id,
+            rules.escalate_after_days,
+            employee.email AS employee_email,
+            COALESCE(employee.display_name, employee.email) AS employee_name,
+            leave_types.name AS leave_type,
+            lr.start_date::TEXT AS start_date,
+            lr.end_date::TEXT AS end_date,
+            lr.working_days_count
+     FROM leave_requests AS lr
+     JOIN company_leave_rules AS rules
+       ON rules.company_id = lr.company_id
+     JOIN users AS employee
+       ON employee.id = lr.employee_user_id
+      AND employee.company_id = lr.company_id
+     JOIN leave_types
+       ON leave_types.id = lr.leave_type_id
+      AND leave_types.company_id = lr.company_id
+     LEFT JOIN LATERAL (
+       SELECT step.step_kind, step.assignee_user_id
+       FROM leave_approval_steps AS step
+       WHERE step.leave_request_id = lr.id
+         AND step.status IN ('pending', 'waiting')
+       ORDER BY step.step_number
+       LIMIT 1
+     ) AS current_step ON TRUE
+     WHERE lr.status IN ('pending', 'pending_hr')
+       AND ($1::INTEGER IS NULL OR lr.company_id = $1)
+       AND rules.escalate_after_days > 0
+       AND NOT EXISTS (
+         SELECT 1
+         FROM leave_request_assignees AS assignment
+         WHERE assignment.leave_request_id = lr.id
+           AND assignment.assignment_type = 'escalation'
+       )
+     ORDER BY lr.submitted_at, lr.id`,
+    [companyId ?? null],
+  );
+  const calendars = new Map<number, CompanyCalendar>();
+  const today = todayInSast();
+
+  for (const request of candidates.rows) {
+    try {
+      const calendar = await loadCompanyCalendar(request.company_id, calendars);
+      const waitingWorkingDays = countWorkingDaysAfter(
+        calendar.flags,
+        calendar.holidays,
+        dateInSast(request.submitted_at),
+        today,
+      );
+      if (waitingWorkingDays < request.escalate_after_days) continue;
+
+      const reviewerRole =
+        request.status === "pending_hr" ? "company_admin" : "manager";
+      const reviewerResult = await pool.query<EscalationReviewer>(
+        `SELECT id, email, COALESCE(display_name, email) AS name
+         FROM users
+         WHERE company_id = $1
+           AND role = $2
+           AND status = 'active'
+           AND id <> $3
+           AND ($4::INTEGER IS NULL OR id <> $4)
+           AND NOT EXISTS (
+             SELECT 1
+             FROM leave_request_assignees AS existing
+             WHERE existing.leave_request_id = $5
+               AND existing.user_id = users.id
+           )
+         ORDER BY id
+         LIMIT 1`,
+        [
+          request.company_id,
+          reviewerRole,
+          request.employee_user_id,
+          request.current_assignee_user_id,
+          request.id,
+        ],
+      );
+      const reviewer = reviewerResult.rows[0];
+      if (!reviewer) {
+        throw new Error(
+          `No eligible ${reviewerRole} is available for leave request ${request.id}`,
+        );
+      }
+
+      const assignment = await pool.query(
+        `INSERT INTO leave_request_assignees (
+           leave_request_id, company_id, user_id, assignment_type
+         )
+         VALUES ($1, $2, $3, 'escalation')
+         ON CONFLICT DO NOTHING`,
+        [request.id, request.company_id, reviewer.id],
+      );
+      if (assignment.rowCount !== 1) continue;
+
+      result.escalated += 1;
+      try {
+        await sendMail({
+          to: reviewer.email,
+          ...leaveEscalated({
+            requestId: request.id,
+            reviewerName: reviewer.name,
+            requesterName: request.employee_name,
+            leaveTypeName: request.leave_type,
+            startDate: request.start_date,
+            endDate: request.end_date,
+            workingDaysCount: Number(request.working_days_count),
+            actionUrl: new URL(`/team/queue/${request.id}`, appOrigin()).toString(),
+          }),
+        });
+      } catch (error) {
+        console.error("Working-day escalation notification failed", {
+          requestId: request.id,
+          message: error instanceof Error ? error.message : "Unknown error",
+        });
+      }
+    } catch (error) {
+      const message =
+        error instanceof Error ? error.message : "Unknown escalation error";
+      result.errors.push(`Leave request ${request.id}: ${message}`);
+      console.error("Working-day leave escalation failed", {
+        requestId: request.id,
+        message,
+      });
+    }
+  }
+  return result;
+}
 
 async function findEscalationReviewer(
   request: DueRequest,
@@ -110,6 +321,16 @@ async function processRequest(
          lr.reviewer_user_id AS original_reviewer_id,
          rules.escalate_after_hours::TEXT AS escalate_after_hours,
          rules.auto_approve_after_hours::TEXT AS auto_approve_after_hours,
+         rules.hr_step_min_days,
+         rules.hr_step_unpaid,
+         (
+           lr.supporting_file_name IS NOT NULL
+           OR EXISTS (
+             SELECT 1
+             FROM leave_documents AS document
+             WHERE document.leave_request_id = lr.id
+           )
+         ) AS has_supporting_document,
          (
            rules.escalate_after_hours > 0
            AND NOW() >= lr.submitted_at
@@ -151,7 +372,14 @@ async function processRequest(
          AND assignment_type = 'escalation'`,
       [id],
     );
-    if (due.auto_approve_due) {
+    const hrReviewRequired = requiresHrReview({
+      leaveType: due.leave_type,
+      workingDays: Number(due.working_days_count),
+      hrStepMinDays: Number(due.hr_step_min_days),
+      hrStepUnpaid: due.hr_step_unpaid,
+      hasSupportingDocument: due.has_supporting_document,
+    });
+    if (due.auto_approve_due && !hrReviewRequired) {
       await client.query("SELECT pg_advisory_xact_lock($1, $2)", [
         due.company_id,
         due.employee_user_id,
@@ -182,6 +410,14 @@ async function processRequest(
       if (update.rowCount !== 1) {
         throw new Error(`Pending leave request ${id} could not be auto-approved`);
       }
+      await client.query(
+        `UPDATE leave_approval_steps
+         SET status = 'skipped'
+         WHERE company_id = $1
+           AND leave_request_id = $2
+           AND status IN ('pending', 'waiting')`,
+        [due.company_id, id],
+      );
       await recordEvent(client, {
         companyId: due.company_id,
         leaveRequestId: id,

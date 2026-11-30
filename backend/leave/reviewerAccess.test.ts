@@ -122,4 +122,34 @@ describe("canReviewLeaveRequest", () => {
       false,
     );
   });
+
+  it("allows only HR reviewers to act on an HR step", () => {
+    const hrStep = {
+      ...staffRequest,
+      status: "pending_hr",
+      current_approval_step_kind: "hr" as const,
+      current_approval_step_assignee_user_id: 40,
+      escalation_user_ids: [30],
+    };
+    assert.equal(canReviewLeaveRequest({ id: 30, role: "manager" }, hrStep), false);
+    assert.equal(
+      canReviewLeaveRequest({ id: 40, role: "company_admin" }, hrStep),
+      true,
+    );
+  });
+
+  it("allows an active delegate to act on the assigned manager step", () => {
+    assert.equal(
+      canReviewLeaveRequest(
+        { id: 30, role: "manager" },
+        {
+          ...staffRequest,
+          current_approval_step_kind: "manager",
+          current_approval_step_assignee_user_id: 20,
+          delegated_manager_user_ids: [20],
+        },
+      ),
+      true,
+    );
+  });
 });

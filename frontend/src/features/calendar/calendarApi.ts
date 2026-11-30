@@ -2,7 +2,7 @@ import { apiRequest } from '../../services/api'
 import type { CalendarMark } from '../../shared/components'
 
 export type CalendarScope = 'team' | 'company'
-export type CalendarLeaveStatus = 'pending' | 'approved'
+export type CalendarLeaveStatus = 'pending' | 'pending_hr' | 'approved'
 export type CalendarHalf = 'full' | 'am' | 'pm' | 'morning' | 'afternoon'
 
 export type FetchCalendarParams = {
@@ -139,7 +139,9 @@ function normalizeHalf(value: CalendarHalf | null | undefined): 'am' | 'pm' | un
 }
 
 function normalizeStatus(value: unknown): CalendarLeaveStatus | undefined {
-  return value === 'pending' || value === 'approved' ? value : undefined
+  return value === 'pending' || value === 'pending_hr' || value === 'approved'
+    ? value
+    : undefined
 }
 
 function halfOnDate(

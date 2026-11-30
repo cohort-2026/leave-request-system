@@ -183,6 +183,9 @@ type CompanyLeaveRulesRow = {
   medical_document_after_working_days: number;
   escalate_after_hours: string | number;
   auto_approve_after_hours: string | number;
+  hr_step_min_days: number;
+  hr_step_unpaid: boolean;
+  escalate_after_days: number;
 };
 
 function isStaffReviewer(value: unknown): value is StaffReviewer {
@@ -200,6 +203,9 @@ function toPublicCompanyLeaveRules(row: CompanyLeaveRulesRow) {
     medicalDocumentAfterWorkingDays: row.medical_document_after_working_days,
     escalateAfterHours: Number(row.escalate_after_hours),
     autoApproveAfterHours: Number(row.auto_approve_after_hours),
+    hrStepMinDays: row.hr_step_min_days,
+    hrStepUnpaid: row.hr_step_unpaid,
+    escalateAfterDays: row.escalate_after_days,
   };
 }
 
@@ -1135,7 +1141,8 @@ companiesRouter.get(
     const result = await pool.query<CompanyLeaveRulesRow>(
       `SELECT staff_reviewer, manager_reviewer, min_notice_days,
               medical_document_after_working_days,
-              escalate_after_hours, auto_approve_after_hours
+              escalate_after_hours, auto_approve_after_hours,
+              hr_step_min_days, hr_step_unpaid, escalate_after_days
        FROM company_leave_rules
        WHERE company_id = $1`,
       [companyId],
@@ -1173,6 +1180,9 @@ companiesRouter.patch(
       "medicalDocumentAfterWorkingDays",
       "escalateAfterHours",
       "autoApproveAfterHours",
+      "hrStepMinDays",
+      "hrStepUnpaid",
+      "escalateAfterDays",
     ]);
     const providedFields = Object.keys(values);
     if (
@@ -1249,6 +1259,55 @@ companiesRouter.patch(
       medicalDocumentAfterWorkingDays = value;
     }
 
+    const hasHrStepMinDays = Object.prototype.hasOwnProperty.call(
+      values,
+      "hrStepMinDays",
+    );
+    if (
+      hasHrStepMinDays &&
+      (typeof values.hrStepMinDays !== "number" ||
+        !Number.isInteger(values.hrStepMinDays) ||
+        values.hrStepMinDays < 0 ||
+        values.hrStepMinDays > 2_147_483_647)
+    ) {
+      res.status(400).json({
+        error: "HR-step minimum days must be a non-negative integer",
+      });
+      return;
+    }
+
+    const hasHrStepUnpaid = Object.prototype.hasOwnProperty.call(
+      values,
+      "hrStepUnpaid",
+    );
+    let hrStepUnpaid: boolean | undefined;
+    if (hasHrStepUnpaid) {
+      if (typeof values.hrStepUnpaid !== "boolean") {
+        res.status(400).json({
+          error: "HR review for unpaid leave must be boolean",
+        });
+        return;
+      }
+      hrStepUnpaid = values.hrStepUnpaid;
+    }
+
+    const hasEscalateAfterDays = Object.prototype.hasOwnProperty.call(
+      values,
+      "escalateAfterDays",
+    );
+    if (
+      hasEscalateAfterDays &&
+      (typeof values.escalateAfterDays !== "number" ||
+        !Number.isInteger(values.escalateAfterDays) ||
+        values.escalateAfterDays < 0 ||
+        values.escalateAfterDays > 2_147_483_647)
+    ) {
+      res.status(400).json({
+        error: "Escalate-after days must be a non-negative integer",
+      });
+      return;
+    }
+
     const hasEscalateAfterHours = Object.prototype.hasOwnProperty.call(
       values,
       "escalateAfterHours",
@@ -1280,7 +1339,8 @@ companiesRouter.patch(
     const currentResult = await pool.query<CompanyLeaveRulesRow>(
       `SELECT staff_reviewer, manager_reviewer, min_notice_days,
               medical_document_after_working_days,
-              escalate_after_hours, auto_approve_after_hours
+              escalate_after_hours, auto_approve_after_hours,
+              hr_step_min_days, hr_step_unpaid, escalate_after_days
        FROM company_leave_rules
        WHERE company_id = $1`,
       [companyId],
@@ -1304,7 +1364,7 @@ companiesRouter.patch(
     }
 
     const assignments: string[] = [];
-    const parameters: (number | string)[] = [companyId];
+    const parameters: (number | string | boolean)[] = [companyId];
     if (staffReviewer !== undefined) {
       parameters.push(staffReviewer);
       assignments.push(`staff_reviewer = $${parameters.length}`);
@@ -1331,6 +1391,18 @@ companiesRouter.patch(
       parameters.push(Number(values.autoApproveAfterHours));
       assignments.push(`auto_approve_after_hours = $${parameters.length}`);
     }
+    if (hasHrStepMinDays) {
+      parameters.push(Number(values.hrStepMinDays));
+      assignments.push(`hr_step_min_days = $${parameters.length}`);
+    }
+    if (hrStepUnpaid !== undefined) {
+      parameters.push(hrStepUnpaid);
+      assignments.push(`hr_step_unpaid = $${parameters.length}`);
+    }
+    if (hasEscalateAfterDays) {
+      parameters.push(Number(values.escalateAfterDays));
+      assignments.push(`escalate_after_days = $${parameters.length}`);
+    }
 
     await pool.query(
       `INSERT INTO company_leave_rules (company_id)
@@ -1344,7 +1416,8 @@ companiesRouter.patch(
        WHERE company_id = $1
        RETURNING staff_reviewer, manager_reviewer, min_notice_days,
                   medical_document_after_working_days,
-                  escalate_after_hours, auto_approve_after_hours`,
+                  escalate_after_hours, auto_approve_after_hours,
+                  hr_step_min_days, hr_step_unpaid, escalate_after_days`,
       parameters,
     );
     const rules = updated.rows[0];

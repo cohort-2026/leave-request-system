@@ -22,6 +22,7 @@ import { authSsoRouter, companySsoRouter } from "./routes/sso.js";
 import { homeRouter } from "./routes/home.js";
 import { escalationsRouter } from "./routes/escalations.js";
 import { platformRouter } from "./routes/platform.js";
+import { delegationsRouter } from "./routes/delegations.js";
 
 const app = express();
 
@@ -52,6 +53,7 @@ app.use("/api/admin/leave-types", adminLeaveTypesRouter);
 app.use("/api/ping", pingRouter);
 app.use("/api/users", userBalancesRouter);
 app.use("/api/users", usersRouter);
+app.use("/api/me", delegationsRouter);
 app.use("/api/auth", authSsoRouter);
 app.use("/api/dev", escalationsRouter);
 app.use("/api/platform", platformRouter);

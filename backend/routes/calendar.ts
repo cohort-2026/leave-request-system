@@ -294,7 +294,7 @@ calendarRouter.get(
          ON leave_types.id = leave_requests.leave_type_id
         AND leave_types.company_id = leave_requests.company_id
        WHERE leave_requests.company_id = $1
-         AND leave_requests.status IN ('pending', 'approved')
+         AND leave_requests.status IN ('pending', 'pending_hr', 'approved')
          AND leave_requests.start_date <= $3::date
          AND leave_requests.end_date >= $2::date
          ${LEAVE_SCOPE_FILTER}

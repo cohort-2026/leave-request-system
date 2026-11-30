@@ -40,7 +40,7 @@ export type CalendarMark = {
   personId?: number
   personName?: string
   leaveType?: string | null
-  status?: 'pending' | 'approved'
+  status?: 'pending' | 'pending_hr' | 'approved'
   half?: 'am' | 'pm'
 }
 
@@ -144,7 +144,13 @@ function chipTooltip(mark: CalendarMark, href?: string | null) {
   const parts = [
     mark.personName,
     mark.leaveType === null ? 'Away' : mark.leaveType,
-    mark.status === 'pending' ? 'Pending' : mark.status === 'approved' ? 'Approved' : undefined,
+    mark.status === 'pending'
+      ? 'Pending'
+      : mark.status === 'pending_hr'
+        ? 'Awaiting HR'
+        : mark.status === 'approved'
+          ? 'Approved'
+          : undefined,
     mark.half === 'am' ? 'Morning' : mark.half === 'pm' ? 'Afternoon' : undefined,
     href ? 'Open request' : undefined,
   ].filter(Boolean)
@@ -168,7 +174,7 @@ function eventTone(mark: CalendarMark) {
     return {
       bar: 'bg-stone-400',
       fill:
-        mark.status === 'pending'
+        mark.status === 'pending' || mark.status === 'pending_hr'
           ? 'border border-dashed border-stone-400 bg-transparent text-stone-600'
           : 'bg-muted text-muted-foreground',
     }
@@ -177,7 +183,7 @@ function eventTone(mark: CalendarMark) {
   return {
     bar: leaveTypeDotClass[colour],
     fill:
-      mark.status === 'pending'
+      mark.status === 'pending' || mark.status === 'pending_hr'
         ? leaveTypePendingChipClass[colour]
         : leaveTypeChipClass[colour],
   }

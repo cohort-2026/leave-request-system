@@ -35,7 +35,7 @@ homeRouter.get(
          FROM leave_requests
          WHERE company_id = $1
            AND employee_user_id = $2
-           AND status = 'pending'`,
+           AND status IN ('pending', 'pending_hr')`,
         [companyId, userId],
       ),
       pool.query<RecentRequestRow>(

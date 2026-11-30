@@ -51,6 +51,7 @@ import {
   downloadSupportingFile,
   fetchTeamQueueDetail,
   rejectTeamRequest,
+  type ApprovalStep,
   type TeamQueueItem,
 } from '../leaveApi'
 
@@ -87,6 +88,7 @@ type ReviewRequest = TeamQueueItem & {
   } | null
   teamOverlaps?: Overlap[] | null
   events?: HistoryEvent[] | null
+  approvalSteps?: ApprovalStep[]
 }
 
 const statusStyles: Record<
@@ -367,7 +369,8 @@ export function TeamReviewPage() {
     )
   }
 
-  const canDecide = request.status === 'pending'
+  const canDecide =
+    request.status === 'pending' || request.status === 'pending_hr'
   const awaitingDocument =
     request.status === 'pending' &&
     request.documentRequired &&
@@ -488,6 +491,47 @@ export function TeamReviewPage() {
               )}
             </CardContent>
           </Card>
+
+          {request.approvalSteps && request.approvalSteps.length > 0 ? (
+            <Card className={cardClass}>
+              <CardHeader>
+                <CardTitle>Approval steps</CardTitle>
+                <CardDescription>
+                  Manager review is followed by HR when the company policy
+                  requires it.
+                </CardDescription>
+              </CardHeader>
+              <CardContent>
+                <ItemGroup>
+                  {request.approvalSteps.map((step) => (
+                    <Item key={step.stepNumber} variant="muted">
+                      <ItemContent>
+                        <ItemTitle>
+                          {step.kind === 'hr' ? 'HR review' : 'Manager review'}
+                        </ItemTitle>
+                        <ItemDescription>
+                          {[
+                            step.status === 'approved'
+                              ? `Approved by ${step.actedByName ?? step.assigneeName ?? 'reviewer'}`
+                              : step.status === 'skipped'
+                                ? 'Not completed'
+                                : step.status === 'waiting'
+                                  ? 'Waiting for previous step'
+                                  : `Assigned to ${step.assigneeName ?? 'reviewer'}`,
+                            step.onBehalfOfName
+                              ? `on behalf of ${step.onBehalfOfName}`
+                              : null,
+                          ]
+                            .filter(Boolean)
+                            .join(' · ')}
+                        </ItemDescription>
+                      </ItemContent>
+                    </Item>
+                  ))}
+                </ItemGroup>
+              </CardContent>
+            </Card>
+          ) : null}
 
           <Card className={cardClass}>
             <CardHeader>
@@ -695,7 +739,9 @@ export function TeamReviewPage() {
             </AlertDialogTitle>
             <AlertDialogDescription>
               {request.leaveType}, {formatRange(request.startDate, request.endDate)}.
-              {` ${firstName} will be told about your decision.`}
+              {request.status === 'pending'
+                ? ' This may move the request to HR before the final decision.'
+                : ` ${firstName} will be told about your decision.`}
             </AlertDialogDescription>
           </AlertDialogHeader>
           {actionError ? <Alert variant="destructive">{actionError}</Alert> : null}

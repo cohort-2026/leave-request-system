@@ -1,5 +1,8 @@
 import { Router } from "express";
-import { runDueLeaveEscalations } from "../leave/escalation.js";
+import {
+  runDueLeaveEscalations,
+  runDueWorkingDayEscalations,
+} from "../leave/escalation.js";
 import { requireAuth, requireRole } from "../middleware/auth.js";
 import { requireCompanyId } from "../tenancy.js";
 
@@ -20,7 +23,16 @@ escalationsRouter.post(
     const companyId = requireCompanyId(req.user, res);
     if (companyId === null) return;
 
-    const result = await runDueLeaveEscalations(companyId);
+    const [hourBased, workingDays] = await Promise.all([
+      runDueLeaveEscalations(companyId),
+      runDueWorkingDayEscalations(companyId),
+    ]);
+    const result = {
+      escalated: hourBased.escalated + workingDays.escalated,
+      autoApproved: hourBased.autoApproved + workingDays.autoApproved,
+      skipped: hourBased.skipped + workingDays.skipped,
+      errors: [...hourBased.errors, ...workingDays.errors],
+    };
     res.status(result.errors.length > 0 ? 502 : 200).json(result);
   },
 );

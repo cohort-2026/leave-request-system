@@ -14,6 +14,7 @@ import {
   FieldLabel,
 } from '../../../components/ui/field'
 import { Input } from '../../../components/ui/input'
+import { Switch } from '../../../components/ui/switch'
 import {
   Select,
   SelectContent,
@@ -32,12 +33,19 @@ import {
 
 type RulesForm = Omit<
   CompanyLeaveRules,
-  'minNoticeDays' | 'medicalDocumentAfterWorkingDays' | 'escalateAfterHours' | 'autoApproveAfterHours'
+  | 'minNoticeDays'
+  | 'medicalDocumentAfterWorkingDays'
+  | 'escalateAfterHours'
+  | 'autoApproveAfterHours'
+  | 'hrStepMinDays'
+  | 'escalateAfterDays'
 > & {
   minNoticeDays: number | ''
   medicalDocumentAfterWorkingDays: number | ''
   escalateAfterHours: number | ''
   autoApproveAfterHours: number | ''
+  hrStepMinDays: number | ''
+  escalateAfterDays: number | ''
 }
 
 function isStaffReviewer(value: string): value is StaffReviewer {
@@ -58,6 +66,12 @@ function isValidRules(rules: RulesForm): rules is CompanyLeaveRules {
     typeof rules.autoApproveAfterHours === 'number' &&
     Number.isInteger(rules.autoApproveAfterHours * 4) &&
     rules.autoApproveAfterHours >= 0 &&
+    typeof rules.hrStepMinDays === 'number' &&
+    Number.isInteger(rules.hrStepMinDays) &&
+    rules.hrStepMinDays >= 0 &&
+    typeof rules.escalateAfterDays === 'number' &&
+    Number.isInteger(rules.escalateAfterDays) &&
+    rules.escalateAfterDays >= 0 &&
     !(
       rules.escalateAfterHours > 0 &&
       rules.autoApproveAfterHours > 0 &&
@@ -277,6 +291,82 @@ export function RulesPage() {
                   <FieldDescription>
                     0 requires a medical document for sick leave. For example,
                     2 requires it after 2 working days.
+                  </FieldDescription>
+                </Field>
+              </CardContent>
+            </Card>
+
+            <Card>
+              <CardHeader>
+                <CardTitle>HR second review</CardTitle>
+                <CardDescription>
+                  Send long, unpaid, and certified sick leave to HR after the
+                  manager review.
+                </CardDescription>
+              </CardHeader>
+              <CardContent className="grid gap-4 sm:grid-cols-2">
+                <Field>
+                  <FieldLabel htmlFor="hrStepMinDays">
+                    HR review from (working days)
+                  </FieldLabel>
+                  <Input
+                    id="hrStepMinDays"
+                    name="hrStepMinDays"
+                    type="number"
+                    min={0}
+                    max={2147483647}
+                    step={1}
+                    value={rules.hrStepMinDays}
+                    disabled={saving}
+                    onChange={(event) => {
+                      const value = event.target.value
+                      updateRules({
+                        hrStepMinDays: value === '' ? '' : Number(value),
+                      })
+                    }}
+                  />
+                </Field>
+                <Field>
+                  <FieldLabel htmlFor="hrStepUnpaid">
+                    HR review for unpaid leave
+                  </FieldLabel>
+                  <div className="flex min-h-10 items-center gap-3">
+                    <Switch
+                      id="hrStepUnpaid"
+                      checked={rules.hrStepUnpaid}
+                      disabled={saving}
+                      onCheckedChange={(checked) =>
+                        updateRules({ hrStepUnpaid: checked })
+                      }
+                    />
+                    <span className="text-sm text-muted-foreground">
+                      {rules.hrStepUnpaid ? 'Required' : 'Not required'}
+                    </span>
+                  </div>
+                </Field>
+                <Field className="max-w-sm">
+                  <FieldLabel htmlFor="escalateAfterDays">
+                    Escalate after (working days)
+                  </FieldLabel>
+                  <Input
+                    id="escalateAfterDays"
+                    name="escalateAfterDays"
+                    type="number"
+                    min={0}
+                    max={2147483647}
+                    step={1}
+                    value={rules.escalateAfterDays}
+                    disabled={saving}
+                    onChange={(event) => {
+                      const value = event.target.value
+                      updateRules({
+                        escalateAfterDays: value === '' ? '' : Number(value),
+                      })
+                    }}
+                  />
+                  <FieldDescription>
+                    0 turns working-day escalation off. Certified sick leave
+                    with a document always receives the HR step.
                   </FieldDescription>
                 </Field>
               </CardContent>

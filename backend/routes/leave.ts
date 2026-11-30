@@ -37,14 +37,17 @@ import {
   documentNotifyKind,
 } from "../leave/reviewerAccess.js";
 import {
+  dateInSast,
   leaveHasStartedInSast,
   todayInSast,
 } from "../leave/todayInSast.js";
 import {
+  countWorkingDaysAfter,
   countWorkingDaysPreview,
   type DayHalf,
   type WorkingDayFlags,
 } from "../leave/workingDays.js";
+import { requiresHrReview } from "../leave/approvalChain.js";
 import { hasOverlappingLeaveRequest } from "../leave/overlap.js";
 import {
   firstBlockWarning,
@@ -267,6 +270,19 @@ async function getCalendarForRange(
   };
 }
 
+async function getCompanyWorkingCalendar(companyId: number) {
+  const calendar = await getCalendarForRange(
+    companyId,
+    "1900-01-01",
+    "2100-01-01",
+    pool,
+  );
+  return {
+    flags: calendar.settings,
+    holidays: calendar.holidays.map((holiday) => holiday.date),
+  };
+}
+
 function workingDaysBetween(
   startDate: string,
   endDate: string,
@@ -379,6 +395,79 @@ async function findReviewer(
     };
   }
   return null;
+}
+
+async function findHrReviewer(
+  companyId: number,
+  employeeUserId: number,
+  excludeUserId: number,
+  actorUserId: number,
+  executor: Queryable,
+): Promise<{ id: number; email: string; name: string } | null> {
+  const excluded = [...new Set([employeeUserId, excludeUserId, actorUserId])];
+  const result = await executor.query<{
+    id: number;
+    email: string;
+    name: string;
+  }>(
+    `SELECT id, email, COALESCE(display_name, email) AS name
+     FROM users
+     WHERE company_id = $1
+       AND role = 'company_admin'
+       AND status = 'active'
+       AND NOT (id = ANY($2::int[]))
+     ORDER BY id
+     LIMIT 1`,
+    [companyId, excluded],
+  );
+  return result.rows[0] ?? null;
+}
+
+async function loadApprovalSteps(companyId: number, leaveRequestId: number) {
+  const result = await pool.query<{
+    step_number: number;
+    step_kind: "manager" | "hr";
+    status: "pending" | "waiting" | "approved" | "skipped";
+    assignee_user_id: number | null;
+    assignee_name: string | null;
+    acted_by_name: string | null;
+    on_behalf_of_name: string | null;
+    acted_at: Date | null;
+  }>(
+    `SELECT
+       step.step_number,
+       step.step_kind,
+       step.status,
+       step.assignee_user_id,
+       COALESCE(assignee.display_name, assignee.email) AS assignee_name,
+       COALESCE(actor.display_name, actor.email) AS acted_by_name,
+       COALESCE(on_behalf.display_name, on_behalf.email) AS on_behalf_of_name,
+       step.acted_at
+     FROM leave_approval_steps AS step
+     LEFT JOIN users AS assignee
+       ON assignee.id = step.assignee_user_id
+      AND assignee.company_id = step.company_id
+     LEFT JOIN users AS actor
+       ON actor.id = step.acted_by_user_id
+      AND actor.company_id = step.company_id
+     LEFT JOIN users AS on_behalf
+       ON on_behalf.id = step.acted_on_behalf_of_user_id
+      AND on_behalf.company_id = step.company_id
+     WHERE step.company_id = $1
+       AND step.leave_request_id = $2
+     ORDER BY step.step_number`,
+    [companyId, leaveRequestId],
+  );
+  return result.rows.map((row) => ({
+    stepNumber: row.step_number,
+    kind: row.step_kind,
+    status: row.status,
+    assigneeUserId: row.assignee_user_id,
+    assigneeName: row.assignee_name,
+    actedByName: row.acted_by_name,
+    onBehalfOfName: row.on_behalf_of_name,
+    actedAt: row.acted_at ? row.acted_at.toISOString() : null,
+  }));
 }
 
 async function findDocumentNotifyReviewer(
@@ -564,12 +653,12 @@ async function hasStoredSupportingFile(
   return Boolean(result.rows[0]?.exists);
 }
 
-function canDownloadSupportingFile(
+async function canDownloadSupportingFile(
   actor: AuthedUser,
   row: QueueRequestRow,
-): boolean {
+): Promise<boolean> {
   if (row.employee_user_id === actor.id) return true;
-  return canReviewLeaveRequest(actor, row);
+  return canReviewRequest(actor, row);
 }
 
 leaveRouter.get(
@@ -1010,6 +1099,19 @@ leaveRouter.post(
         );
         request = insertResult.rows[0];
         if (reviewer && !autoApprove) {
+          await client.query(
+            `INSERT INTO leave_approval_steps (
+               company_id,
+               leave_request_id,
+               step_number,
+               step_kind,
+               status,
+               assignee_user_id
+             )
+             VALUES ($1, $2, 1, 'manager', 'pending', $3)
+             ON CONFLICT (leave_request_id, step_number) DO NOTHING`,
+            [companyId, request.id, reviewer.id],
+          );
           await client.query(
             `INSERT INTO leave_request_assignees (
                leave_request_id, company_id, user_id, assignment_type
@@ -1643,6 +1745,13 @@ type QueueRequestRow = {
   requires_document_after_days: number | null;
   medical_document_after_working_days: number;
   department_manager_id: number | null;
+  current_approval_step_kind: "manager" | "hr" | null;
+  current_approval_step_number: number | null;
+  current_approval_step_assignee_user_id: number | null;
+  current_approval_step_assignee_name: string | null;
+  hr_step_min_days: number;
+  hr_step_unpaid: boolean;
+  escalate_after_days: number;
 };
 
 const QUEUE_REQUEST_SQL = `SELECT
@@ -1673,6 +1782,14 @@ const QUEUE_REQUEST_SQL = `SELECT
        leave_types.name AS leave_type,
        leave_types.requires_document_after_days,
        COALESCE(rules.medical_document_after_working_days, 2) AS medical_document_after_working_days,
+       COALESCE(rules.hr_step_min_days, 8) AS hr_step_min_days,
+       COALESCE(rules.hr_step_unpaid, true) AS hr_step_unpaid,
+       COALESCE(rules.escalate_after_days, 0) AS escalate_after_days,
+       current_step.step_kind AS current_approval_step_kind,
+       current_step.step_number AS current_approval_step_number,
+       current_step.assignee_user_id AS current_approval_step_assignee_user_id,
+       COALESCE(current_assignee.display_name, current_assignee.email)
+         AS current_approval_step_assignee_name,
        department.manager_id AS department_manager_id
      FROM leave_requests AS lr
      JOIN users AS employee
@@ -1684,7 +1801,18 @@ const QUEUE_REQUEST_SQL = `SELECT
        ON rules.company_id = lr.company_id
      LEFT JOIN departments AS department
        ON department.id = employee.department_id
-      AND department.company_id = lr.company_id`;
+      AND department.company_id = lr.company_id
+     LEFT JOIN LATERAL (
+       SELECT step.step_number, step.step_kind, step.assignee_user_id
+       FROM leave_approval_steps AS step
+       WHERE step.leave_request_id = lr.id
+         AND step.status IN ('pending', 'waiting')
+       ORDER BY step.step_number
+       LIMIT 1
+     ) AS current_step ON TRUE
+     LEFT JOIN users AS current_assignee
+       ON current_assignee.id = current_step.assignee_user_id
+      AND current_assignee.company_id = lr.company_id`;
 
 function toQueueItem(row: QueueRequestRow) {
   const threshold = documentThresholdForType(
@@ -1710,12 +1838,43 @@ function toQueueItem(row: QueueRequestRow) {
   };
 }
 
-function canSeeInQueue(actor: AuthedUser, row: QueueRequestRow): boolean {
-  return canReviewLeaveRequest(actor, row);
+async function canReviewRequest(
+  actor: AuthedUser,
+  row: QueueRequestRow,
+  executor: Queryable = pool,
+): Promise<boolean> {
+  const delegatedManagerIds = await getDelegatedManagerIds(actor, row, executor);
+  return canReviewLeaveRequest(actor, {
+    ...row,
+    delegated_manager_user_ids: delegatedManagerIds,
+  });
 }
 
-function canDecide(actor: AuthedUser, row: QueueRequestRow): boolean {
-  return canReviewLeaveRequest(actor, row);
+async function getDelegatedManagerIds(
+  actor: AuthedUser,
+  row: QueueRequestRow,
+  executor: Queryable,
+): Promise<number[]> {
+  return actor.role === "manager" &&
+    row.current_approval_step_kind === "manager" &&
+    row.current_approval_step_assignee_user_id !== null
+    ? (
+        await executor.query<{ manager_user_id: number }>(
+          `SELECT manager_user_id
+           FROM approver_delegations
+           WHERE company_id = $1
+             AND delegate_user_id = $2
+             AND manager_user_id = $3
+             AND $4::date BETWEEN starts_on AND ends_on`,
+          [
+            row.company_id,
+            actor.id,
+            row.current_approval_step_assignee_user_id,
+            todayInSast(),
+          ],
+        )
+      ).rows.map((delegation) => delegation.manager_user_id)
+    : [];
 }
 
 type ReviewContext = {
@@ -1745,7 +1904,7 @@ async function countDepartmentClashes(
      JOIN leave_requests AS other_request
        ON other_request.company_id = current_request.company_id
       AND other_request.employee_user_id <> current_request.employee_user_id
-      AND other_request.status IN ('pending', 'approved')
+      AND other_request.status IN ('pending', 'pending_hr', 'approved')
       AND other_request.start_date <= current_request.end_date
       AND other_request.end_date >= current_request.start_date
      JOIN users AS employee
@@ -1792,7 +1951,7 @@ async function loadReviewContext(
      JOIN leave_requests AS other_request
        ON other_request.company_id = current_request.company_id
       AND other_request.employee_user_id <> current_request.employee_user_id
-      AND other_request.status IN ('pending', 'approved')
+      AND other_request.status IN ('pending', 'pending_hr', 'approved')
       AND other_request.start_date <= current_request.end_date
       AND other_request.end_date >= current_request.start_date
      JOIN users AS employee
@@ -1916,43 +2075,72 @@ teamRouter.get(
     if (companyId === null) return;
 
     const actor = req.user!;
+    const requestedTab = req.query.tab;
+    if (
+      requestedTab !== undefined &&
+      requestedTab !== "waiting" &&
+      requestedTab !== "awaiting_hr"
+    ) {
+      res.status(400).json({ error: "Invalid approvals queue tab" });
+      return;
+    }
+    const tab = requestedTab === "awaiting_hr" ? "awaiting_hr" : "waiting";
+    const today = todayInSast();
     const result = await pool.query<QueueRequestRow>(
       `${QUEUE_REQUEST_SQL}
        WHERE lr.company_id = $1
-         AND lr.status = 'pending'
+         AND lr.status = CASE
+           WHEN $4 = 'awaiting_hr' THEN 'pending_hr'
+           ELSE 'pending'
+         END
          AND lr.employee_user_id <> $2
          AND (
-           $3 = 'company_admin'
+           ($3 = 'company_admin' AND $4 IN ('waiting', 'awaiting_hr'))
            OR (
              $3 = 'manager'
+             AND $4 = 'waiting'
+             AND lr.status = 'pending'
              AND (
-               (
-                 employee.role = 'staff'
-                 AND COALESCE(rules.staff_reviewer, 'manager') = 'manager'
+               (current_step.step_kind = 'manager'
                  AND (
-                   lr.reviewer_user_id = $2
-                   OR department.manager_id = $2
+                   current_step.assignee_user_id = $2
+                   OR EXISTS (
+                     SELECT 1
+                     FROM approver_delegations AS delegation
+                     WHERE delegation.company_id = lr.company_id
+                       AND delegation.manager_user_id =
+                           current_step.assignee_user_id
+                       AND delegation.delegate_user_id = $2
+                       AND $5::date BETWEEN delegation.starts_on
+                                        AND delegation.ends_on
+                   )
                  )
                )
-               OR (
-                 employee.role = 'manager'
+               OR (current_step.step_kind IS NULL
+                 AND employee.role = 'staff'
+                 AND COALESCE(rules.staff_reviewer, 'manager') = 'manager'
+                 AND (lr.reviewer_user_id = $2 OR department.manager_id = $2))
+               OR (current_step.step_kind IS NULL
+                 AND employee.role = 'manager'
                  AND COALESCE(rules.manager_reviewer, 'company_admin') = 'manager'
-                 AND lr.reviewer_user_id = $2
-               )
+                 AND lr.reviewer_user_id = $2)
                OR EXISTS (
                  SELECT 1
                  FROM leave_request_assignees AS assignee
                  WHERE assignee.leave_request_id = lr.id
                    AND assignee.user_id = $2
                    AND assignee.assignment_type = 'escalation'
+                   AND (current_step.step_kind IS NULL
+                        OR current_step.step_kind = 'manager')
                )
              )
            )
          )
        ORDER BY lr.submitted_at, lr.id`,
-      [companyId, actor.id, actor.role],
+      [companyId, actor.id, actor.role, tab, today],
     );
 
+    const calendar = await getCompanyWorkingCalendar(companyId);
     const queue = await Promise.all(
       result.rows.map(async (row) => {
         const balance = await getBalance(
@@ -1974,12 +2162,23 @@ teamRouter.get(
           endDate: row.end_date,
           excludeRequestId: row.id,
         });
+        const waitingWorkingDays = countWorkingDaysAfter(
+          calendar.flags,
+          calendar.holidays,
+          dateInSast(row.submitted_at),
+          today,
+        );
 
         return {
           ...toQueueItem(row),
           balanceAfter,
           clashCount,
           warnings,
+          waitingWorkingDays,
+          escalationDue:
+            row.escalate_after_days > 0 &&
+            row.escalation_user_ids.length === 0 &&
+            waitingWorkingDays >= row.escalate_after_days,
         };
       }),
     );
@@ -2008,7 +2207,7 @@ leaveRouter.get(
       return;
     }
     const isOwner = request.employee_user_id === req.user!.id;
-    const canReview = canSeeInQueue(req.user!, request);
+    const canReview = await canReviewRequest(req.user!, request);
     if (!isOwner && !canReview) {
       res.status(403).json({ error: "You are not allowed to do that" });
       return;
@@ -2044,10 +2243,23 @@ leaveRouter.get(
           reason: event.reason,
         }))
       : [];
-    const events = storedEvents.length > 0 ? storedEvents : fallbackEvents;
+    const events = (storedEvents.length > 0 ? storedEvents : fallbackEvents).map(
+      (event) => {
+        const onBehalfOf = event.after?.onBehalfOfName;
+        return typeof onBehalfOf === "string"
+          ? {
+              ...event,
+              actorName: `${event.actorName} on behalf of ${onBehalfOf}`,
+            }
+          : event;
+      },
+    );
+    const approvalSteps = await loadApprovalSteps(companyId, id);
     const hasStarted = leaveHasStartedInSast(request.start_date);
     const canWithdraw =
-      isOwner && request.status === "pending" && !hasStarted;
+      isOwner &&
+      (request.status === "pending" || request.status === "pending_hr") &&
+      !hasStarted;
     const canCancel =
       isOwner && request.status === "approved" && !hasStarted;
     const cancellationBalance = canCancel
@@ -2070,6 +2282,7 @@ leaveRouter.get(
       ...toQueueItem(request),
       ...toMyLeaveItem(detail),
       events,
+      approvalSteps,
       warnings,
       isOwner,
       hasStarted,
@@ -2236,7 +2449,7 @@ leaveRouter.get(
       res.status(404).json({ error: "Leave request not found" });
       return;
     }
-    if (!canDownloadSupportingFile(req.user!, request)) {
+    if (!(await canDownloadSupportingFile(req.user!, request))) {
       res.status(403).json({ error: "You are not allowed to do that" });
       return;
     }
@@ -2401,7 +2614,11 @@ leaveRouter.post(
       if (leaveHasStartedInSast(request.start_date)) {
         throw new LeaveRequestError("Leave has already started");
       }
-      if (request.status !== "pending" && request.status !== "approved") {
+      if (
+        request.status !== "pending" &&
+        request.status !== "pending_hr" &&
+        request.status !== "approved"
+      ) {
         throw new LeaveRequestError(
           "Only pending or approved future leave can be cancelled",
         );
@@ -2445,6 +2662,14 @@ leaveRouter.post(
           "This leave request can no longer be cancelled",
         );
       }
+      await client.query(
+        `UPDATE leave_approval_steps
+         SET status = 'skipped'
+         WHERE company_id = $1
+           AND leave_request_id = $2
+           AND status IN ('pending', 'waiting')`,
+        [companyId, id],
+      );
 
       const cancelledResult = await client.query<MyLeaveRow>(
         `${MY_LEAVE_SQL}
@@ -2462,7 +2687,8 @@ leaveRouter.post(
         companyId,
         leaveRequestId: id,
         actorUserId: req.user!.id,
-        type: request.status === "pending" ? "withdraw" : "cancel",
+        type:
+          request.status === "approved" ? "cancel" : "withdraw",
         before: { status: request.status },
         after: { status: "cancelled", reason: cancelReason },
         balanceDelta,
@@ -2527,6 +2753,9 @@ leaveRouter.post(
 
     const client = await pool.connect();
     let decided: QueueRequestRow;
+    let nextReviewer: { id: number; email: string; name: string } | null = null;
+    let sentToHr = false;
+    let onBehalfOfName: string | null = null;
     try {
       await client.query("BEGIN");
       const request = await loadQueueRequest(id, client, true);
@@ -2536,11 +2765,11 @@ leaveRouter.post(
       if (request.company_id !== companyId || request.employee_user_id === req.user!.id) {
         throw new LeaveRequestError("You are not allowed to do that", 403);
       }
-      if (!canDecide(req.user!, request)) {
+      if (!(await canReviewRequest(req.user!, request, client))) {
         throw new LeaveRequestError("You are not allowed to do that", 403);
       }
-      if (request.status !== "pending") {
-        throw new LeaveRequestError("Only pending requests can be approved");
+      if (request.status !== "pending" && request.status !== "pending_hr") {
+        throw new LeaveRequestError("Only requests awaiting review can be approved");
       }
       const threshold = documentThresholdForType(
         request.leave_type,
@@ -2560,36 +2789,131 @@ leaveRouter.post(
         );
       }
 
+      const needsHrReview =
+        request.status === "pending" &&
+        request.current_approval_step_kind === "manager" &&
+        requiresHrReview({
+          leaveType: request.leave_type,
+          workingDays: Number(request.working_days_count),
+          hrStepMinDays: Number(request.hr_step_min_days),
+          hrStepUnpaid: request.hr_step_unpaid,
+          hasSupportingDocument: hasSupportingFile,
+        });
+      if (needsHrReview) {
+        nextReviewer = await findHrReviewer(
+          companyId,
+          request.employee_user_id,
+          request.current_approval_step_assignee_user_id ?? req.user!.id,
+          req.user!.id,
+          client,
+        );
+        if (!nextReviewer) {
+          throw new LeaveRequestError(
+            "A second active HR reviewer is required for this request",
+            409,
+          );
+        }
+      }
+
+      const delegatedManagerIds = await getDelegatedManagerIds(
+        req.user!,
+        request,
+        client,
+      );
+      if (
+        req.user!.role === "manager" &&
+        request.current_approval_step_assignee_user_id !== null &&
+        delegatedManagerIds.includes(
+          request.current_approval_step_assignee_user_id,
+        )
+      ) {
+        onBehalfOfName = request.current_approval_step_assignee_name;
+      }
+
       await client.query("SELECT pg_advisory_xact_lock($1, $2)", [
         companyId,
         request.employee_user_id,
       ]);
 
-      const applied = await applyApprovedLeaveToBalance(
-        request.employee_user_id,
-        companyId,
-        request.leave_type_id,
-        Number(request.working_days_count),
-        client,
-      );
-      if (!applied) {
-        throw new LeaveRequestError(
-          "Remaining balance is no longer enough for this request",
+      if (request.current_approval_step_number !== null) {
+        const stepUpdate = await client.query(
+          `UPDATE leave_approval_steps
+           SET status = 'approved',
+               acted_by_user_id = $4,
+               acted_on_behalf_of_user_id = $5,
+               acted_at = NOW()
+           WHERE company_id = $1
+             AND leave_request_id = $2
+             AND step_number = $3
+             AND status IN ('pending', 'waiting')`,
+          [
+            companyId,
+            request.id,
+            request.current_approval_step_number,
+            req.user!.id,
+            onBehalfOfName ? request.current_approval_step_assignee_user_id : null,
+          ],
         );
+        if (stepUpdate.rowCount !== 1) {
+          throw new LeaveRequestError("This approval step has already been decided");
+        }
       }
 
-      const update = await client.query(
-        `UPDATE leave_requests
-         SET status = 'approved',
-             reviewer_user_id = $2,
-             reviewed_at = NOW(),
-             decision_reason = NULL
-         WHERE id = $1
-           AND status = 'pending'`,
-        [request.id, req.user!.id],
-      );
-      if (update.rowCount !== 1) {
-        throw new LeaveRequestError("Only pending requests can be approved");
+      if (needsHrReview && nextReviewer) {
+        await client.query(
+          `INSERT INTO leave_approval_steps (
+             company_id,
+             leave_request_id,
+             step_number,
+             step_kind,
+             status,
+             assignee_user_id
+           )
+           VALUES ($1, $2, 2, 'hr', 'pending', $3)`,
+          [companyId, request.id, nextReviewer.id],
+        );
+        const update = await client.query(
+          `UPDATE leave_requests
+           SET status = 'pending_hr',
+               reviewer_user_id = $2,
+               reviewed_at = NULL,
+               decision_reason = NULL
+           WHERE id = $1
+             AND company_id = $3
+             AND status = 'pending'`,
+          [request.id, nextReviewer.id, companyId],
+        );
+        if (update.rowCount !== 1) {
+          throw new LeaveRequestError("This request is no longer awaiting review");
+        }
+        sentToHr = true;
+      } else {
+        const applied = await applyApprovedLeaveToBalance(
+          request.employee_user_id,
+          companyId,
+          request.leave_type_id,
+          Number(request.working_days_count),
+          client,
+        );
+        if (!applied) {
+          throw new LeaveRequestError(
+            "Remaining balance is no longer enough for this request",
+          );
+        }
+        const update = await client.query(
+          `UPDATE leave_requests
+           SET status = 'approved',
+               reviewer_user_id = $2,
+               reviewed_at = NOW(),
+               decision_reason = NULL
+           WHERE id = $1
+             AND company_id = $3
+             AND status IN ('pending', 'pending_hr')`,
+          [request.id, req.user!.id, companyId],
+        );
+        if (update.rowCount !== 1) {
+          throw new LeaveRequestError("This request is no longer awaiting review");
+        }
       }
 
       const updated = await loadQueueRequest(request.id, client);
@@ -2603,9 +2927,12 @@ leaveRouter.post(
         leaveRequestId: request.id,
         actorUserId: req.user!.id,
         type: "approve",
-        before: { status: "pending" },
-        after: { status: "approved" },
-        balanceDelta: -Number(request.working_days_count),
+        before: { status: request.status },
+        after: {
+          status: sentToHr ? "pending_hr" : "approved",
+          ...(onBehalfOfName ? { onBehalfOfName } : {}),
+        },
+        balanceDelta: sentToHr ? null : -Number(request.working_days_count),
       });
 
       await client.query("COMMIT");
@@ -2620,17 +2947,32 @@ leaveRouter.post(
       client.release();
     }
 
-    try {
-      await notifyRequester(decided, "approved", null);
-    } catch (error) {
-      if (error instanceof LeaveRequestError) {
-        res.status(error.status).json({
-          error: error.message,
-          leaveRequestId: decided.id,
+    if (sentToHr && nextReviewer) {
+      try {
+        await sendMail({
+          to: nextReviewer.email,
+          ...leaveSubmitted({
+            requestId: decided.id,
+            reviewerName: nextReviewer.name,
+            requesterName: decided.employee_name,
+            leaveTypeName: decided.leave_type,
+            startDate: decided.start_date,
+            endDate: decided.end_date,
+            workingDaysCount: Number(decided.working_days_count),
+            actionUrl: new URL(
+              `/team/queue/${decided.id}`,
+              appOrigin(),
+            ).toString(),
+          }),
         });
-        return;
+      } catch (error) {
+        console.error("HR reviewer notification failed for leave request", {
+          requestId: decided.id,
+          message: error instanceof Error ? error.message : "Unknown error",
+        });
       }
-      throw error;
+    } else {
+      await notifyRequester(decided, "approved", null);
     }
 
     res.json(toQueueItem(decided));
@@ -2670,13 +3012,46 @@ leaveRouter.post(
       if (request.company_id !== companyId || request.employee_user_id === req.user!.id) {
         throw new LeaveRequestError("You are not allowed to do that", 403);
       }
-      if (!canDecide(req.user!, request)) {
+      if (!(await canReviewRequest(req.user!, request, client))) {
         throw new LeaveRequestError("You are not allowed to do that", 403);
       }
-      if (request.status !== "pending") {
-        throw new LeaveRequestError("Only pending requests can be rejected");
+      if (request.status !== "pending" && request.status !== "pending_hr") {
+        throw new LeaveRequestError("Only requests awaiting review can be rejected");
       }
 
+      const delegatedManagerIds = await getDelegatedManagerIds(
+        req.user!,
+        request,
+        client,
+      );
+      const onBehalfOfName =
+        req.user!.role === "manager" &&
+        request.current_approval_step_assignee_user_id !== null &&
+        delegatedManagerIds.includes(
+          request.current_approval_step_assignee_user_id,
+        )
+          ? request.current_approval_step_assignee_name
+          : null;
+      if (request.current_approval_step_number !== null) {
+        await client.query(
+          `UPDATE leave_approval_steps
+           SET status = 'skipped',
+               acted_by_user_id = $4,
+               acted_on_behalf_of_user_id = $5,
+               acted_at = NOW()
+           WHERE company_id = $1
+             AND leave_request_id = $2
+             AND step_number = $3
+             AND status IN ('pending', 'waiting')`,
+          [
+            companyId,
+            request.id,
+            request.current_approval_step_number,
+            req.user!.id,
+            onBehalfOfName ? request.current_approval_step_assignee_user_id : null,
+          ],
+        );
+      }
       const update = await client.query(
         `UPDATE leave_requests
          SET status = 'rejected',
@@ -2684,11 +3059,12 @@ leaveRouter.post(
              reviewed_at = NOW(),
              decision_reason = $3
          WHERE id = $1
-           AND status = 'pending'`,
-        [request.id, req.user!.id, decisionReason],
+           AND company_id = $4
+           AND status IN ('pending', 'pending_hr')`,
+        [request.id, req.user!.id, decisionReason, companyId],
       );
       if (update.rowCount !== 1) {
-        throw new LeaveRequestError("Only pending requests can be rejected");
+        throw new LeaveRequestError("This request is no longer awaiting review");
       }
 
       const updated = await loadQueueRequest(request.id, client);
@@ -2702,8 +3078,12 @@ leaveRouter.post(
         leaveRequestId: request.id,
         actorUserId: req.user!.id,
         type: "decline",
-        before: { status: "pending" },
-        after: { status: "rejected", decisionReason },
+        before: { status: request.status },
+        after: {
+          status: "rejected",
+          decisionReason,
+          ...(onBehalfOfName ? { onBehalfOfName } : {}),
+        },
       });
 
       await client.query("COMMIT");
