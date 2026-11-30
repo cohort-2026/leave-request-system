@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Link, useNavigate, useSearchParams } from 'react-router-dom'
+import { Link, useNavigate } from 'react-router-dom'
 import { PageShell } from '../../../app/layouts/PageShell'
 import { Alert, Button, TextField } from '../../../shared/components'
 import { paths } from '../../../shared/constants/paths'
@@ -13,27 +13,23 @@ import {
   extractBrandColor,
   fileToBase64,
 } from '../../company/extractBrandColor'
-import { PLANS, VAT_NOTE, type Plan } from '../../marketing/plans'
+import { Badge } from '../../../components/ui/badge'
+import {
+  PLANS,
+  SELECTABLE_PLAN_ID,
+  VAT_NOTE,
+  type Plan,
+} from '../../marketing/plans'
 import { startCompanyCheckout, storeSignupCheckout } from '../api'
-
-function planFromQuery(value: string | null): Plan['id'] {
-  if (value === 'growth' || value === 'business' || value === 'starter') {
-    return value
-  }
-  return 'starter'
-}
 
 export function StartCompanyPage() {
   const navigate = useNavigate()
-  const [searchParams] = useSearchParams()
   const [companyName, setCompanyName] = useState('')
   const [displayName, setDisplayName] = useState('')
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [confirmPassword, setConfirmPassword] = useState('')
-  const [planCode, setPlanCode] = useState<Plan['id']>(() =>
-    planFromQuery(searchParams.get('plan')),
-  )
+  const [planCode, setPlanCode] = useState<Plan['id']>(SELECTABLE_PLAN_ID)
   const [slogan, setSlogan] = useState('')
   const [primary, setPrimary] = useState(DEFAULT_BRAND_PRIMARY)
   const [accent, setAccent] = useState(DEFAULT_BRAND_ACCENT)
@@ -70,7 +66,7 @@ export function StartCompanyPage() {
         displayName,
         email,
         password,
-        planCode,
+        SELECTABLE_PLAN_ID,
         branding,
       )
       storeSignupCheckout(checkout)
@@ -95,8 +91,9 @@ export function StartCompanyPage() {
     <div className="company-signup-layout">
       <PageShell title="Start your company">
         <p className="company-signup-intro">
-          Create your company workspace, add your look, choose a plan, and
-          complete a development payment to finish signup.
+          Create your company workspace on Starter, add your look, and complete
+          a development payment to finish signup. Growth and Business are
+          coming soon.
         </p>
         <p className="text-muted-foreground">
           After you pay, you can invite people with a company invite link.
@@ -221,24 +218,39 @@ export function StartCompanyPage() {
           <fieldset className="company-signup-plans">
             <legend>Plan</legend>
             {PLANS.map((plan) => (
-              <label key={plan.id} className="company-signup-plan">
+              <label
+                key={plan.id}
+                className={`company-signup-plan ${plan.comingSoon ? 'opacity-70' : ''}`}
+              >
                 <input
                   type="radio"
                   name="planCode"
                   value={plan.id}
                   checked={planCode === plan.id}
-                  onChange={() => setPlanCode(plan.id)}
-                  disabled={submitting}
+                  onChange={() => {
+                    if (!plan.comingSoon) {
+                      setPlanCode(plan.id)
+                    }
+                  }}
+                  disabled={submitting || plan.comingSoon}
                 />
                 <span>
                   <strong>
                     {plan.name} · {plan.priceLabel}
                   </strong>
+                  {plan.comingSoon ? (
+                    <Badge variant="secondary" className="mt-1">
+                      Coming soon
+                    </Badge>
+                  ) : null}
                   <small>Up to {plan.seatLimit} people, billed monthly</small>
                 </span>
               </label>
             ))}
-            <p className="field-hint">{VAT_NOTE} First month is due at signup.</p>
+            <p className="field-hint">
+              {VAT_NOTE} First month is due at signup. Only Starter can be
+              started today.
+            </p>
           </fieldset>
           <Button variant="primary" type="submit" disabled={submitting}>
             {submitting ? 'Continuing…' : 'Continue to payment'}
@@ -266,7 +278,7 @@ export function StartCompanyPage() {
             <span>01</span>
             <div>
               <strong>Create your workspace</strong>
-              <small>Tell us who you are and choose a plan.</small>
+              <small>Tell us who you are and start on Starter.</small>
             </div>
           </li>
           <li>
