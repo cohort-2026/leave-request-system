@@ -1,5 +1,13 @@
 import { Link } from 'react-router-dom'
+import { Badge } from '../../../components/ui/badge'
 import { Button } from '../../../components/ui/button'
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from '../../../components/ui/card'
 import { paths } from '../../../shared/constants/paths'
 import { PLANS, VAT_NOTE } from '../plans'
 import { ProductPreview } from '../components/ProductPreview'
@@ -26,7 +34,7 @@ const steps = [
   {
     n: '1',
     title: 'Start the company',
-    body: 'Name the workspace, pick a monthly plan, and pay the first month. You become the company admin.',
+    body: 'Name the workspace, start on Starter, and pay the first month. You become the company admin.',
   },
   {
     n: '2',
@@ -117,10 +125,10 @@ export function LandingPage() {
           </p>
           <p className="text-sm leading-6 text-stone-600">
             <span className="block font-semibold text-stone-900">
-              Plans from R199 / month
+              Starter from R199 / month
             </span>
-            Starter, Growth, and Business. Seat limits are the people in the
-            company.
+            Start on Starter today. Growth and Business are coming soon. Seat
+            limits are the people in the company.
           </p>
         </div>
       </section>
@@ -186,26 +194,40 @@ export function LandingPage() {
         </div>
         <div className="mt-10 grid gap-4 sm:grid-cols-3">
           {PLANS.map((plan) => (
-            <article
-              key={plan.id}
-              className="flex flex-col rounded-xl border border-stone-200 bg-white p-5"
-            >
-              <h3 className="text-sm font-medium text-stone-500">{plan.name}</h3>
-              <p className="mt-2 text-3xl font-semibold tracking-tight text-stone-900">
-                {plan.priceLabel}
-                <span className="ml-1 text-sm font-normal text-stone-500">
-                  / month
-                </span>
-              </p>
-              <p className="mt-2 mb-6 text-sm text-stone-600">
-                Up to {plan.seatLimit} people
-              </p>
-              <Button asChild className="mt-auto h-10">
-                <Link to={`${paths.startCompany}?plan=${plan.id}`}>
-                  Start your company
-                </Link>
-              </Button>
-            </article>
+            <Card key={plan.id} className="bg-white py-5 ring-stone-200">
+              <CardHeader className="gap-2">
+                <div className="flex items-center justify-between gap-2">
+                  <CardTitle className="text-sm font-medium text-stone-500">
+                    {plan.name}
+                  </CardTitle>
+                  {plan.comingSoon ? (
+                    <Badge variant="secondary">Coming soon</Badge>
+                  ) : null}
+                </div>
+                <p className="text-3xl font-semibold tracking-tight text-stone-900">
+                  {plan.priceLabel}
+                  <span className="ml-1 text-sm font-normal text-stone-500">
+                    / month
+                  </span>
+                </p>
+                <CardDescription>
+                  Up to {plan.seatLimit} people
+                </CardDescription>
+              </CardHeader>
+              <CardContent className="mt-auto">
+                {plan.comingSoon ? (
+                  <Button className="h-10 w-full" disabled>
+                    Coming soon
+                  </Button>
+                ) : (
+                  <Button asChild className="h-10 w-full">
+                    <Link to={`${paths.startCompany}?plan=${plan.id}`}>
+                      Get started
+                    </Link>
+                  </Button>
+                )}
+              </CardContent>
+            </Card>
           ))}
         </div>
         <p className="mt-4 text-sm text-stone-500">{VAT_NOTE}</p>

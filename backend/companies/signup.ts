@@ -1,5 +1,10 @@
 import { createHash, randomBytes } from "node:crypto";
-import { quotePlan, VAT_RATE_BP, type PlanQuote } from "../billing/catalog.js";
+import {
+  isSelectablePlanCode,
+  quotePlan,
+  VAT_RATE_BP,
+  type PlanQuote,
+} from "../billing/catalog.js";
 import { pool } from "../db.js";
 import { grantDefaultBalances } from "../leave/balances.js";
 import { seedDefaultLeaveTypes } from "../leave/seedTypes.js";
@@ -56,7 +61,8 @@ export type SignupCheckout = {
 export type CompleteSignupFailure =
   | "invalid"
   | "expired"
-  | "used";
+  | "used"
+  | "coming_soon";
 
 const SLUG_MAX = 72;
 const SLUG_ATTEMPTS = 6;
@@ -223,10 +229,13 @@ export async function createSignupCheckout(input: {
   displayName: string;
   planCode: string;
   branding?: SignupBranding;
-}): Promise<SignupCheckout | "bad_plan"> {
+}): Promise<SignupCheckout | "bad_plan" | "coming_soon"> {
   const quote = quotePlan(input.planCode);
   if (!quote) {
     return "bad_plan";
+  }
+  if (!isSelectablePlanCode(quote.code)) {
+    return "coming_soon";
   }
 
   const { token, hash } = newCheckoutToken();
@@ -337,6 +346,10 @@ export async function completePaidSignup(
     if (!quote) {
       await client.query("ROLLBACK");
       return "invalid";
+    }
+    if (!isSelectablePlanCode(quote.code)) {
+      await client.query("ROLLBACK");
+      return "coming_soon";
     }
 
     const baseSlug = slugFromName(checkout.company_name);

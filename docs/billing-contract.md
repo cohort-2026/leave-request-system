@@ -2,13 +2,13 @@
 
 ZAR catalog, integer cents, 15% VAT at checkout. There is no live payment provider yet.
 
-| Code | Name | Monthly (ex VAT) | Seats |
-| --- | --- | --- | --- |
-| `starter` | Starter | R199.00 (`19900`) | 15 |
-| `growth` | Growth | R499.00 (`49900`) | 50 |
-| `business` | Business | R1 199.00 (`119900`) | 200 |
+| Code | Name | Monthly (ex VAT) | Seats | Signup |
+| --- | --- | --- | --- | --- |
+| `starter` | Starter | R199.00 (`19900`) | 15 | Selectable |
+| `growth` | Growth | R499.00 (`49900`) | 50 | Coming soon |
+| `business` | Business | R1 199.00 (`119900`) | 200 | Coming soon |
 
-VAT is 15.00% (`vatRateBp: 1500`). `vatCents = round(amountCents * 1500 / 10000)`. Currency is always `ZAR`.
+VAT is 15.00% (`vatRateBp: 1500`). `vatCents = round(amountCents * 1500 / 10000)`. Currency is always `ZAR`. Higher catalog rows stay in the payload for display. Signup and mock-pay only accept **Starter**. Existing subscriptions on Growth or Business are left unchanged.
 
 ## Company signup
 
@@ -22,7 +22,7 @@ A company is **not** created until payment completes.
 
 ### `GET /api/billing/plans` — anyone
 
-Public catalog.
+Public catalog. Each plan includes `comingSoon` and `selectable`. Starter is `comingSoon: false` / `selectable: true`. Growth and Business are `comingSoon: true` / `selectable: false`.
 
 ### `GET /api/platform/companies` — `platform` only
 
@@ -33,7 +33,7 @@ Returns `{ companies: [{ id, name, slug, status, subscriptionStatus, planName, s
 Creates a checkout, not a company.
 
 - 201 checkout JSON (`checkoutToken`, plan, amounts, labels, `expiresAt`)
-- 400 bad input / unknown plan
+- 400 bad input / unknown plan / Growth or Business (`Coming soon — choose Starter`)
 - 409 email already used
 - 503 billing or companies tables missing
 
@@ -42,7 +42,7 @@ Creates a checkout, not a company.
 Body: `{ "token" }`. Completes the checkout.
 
 - 201 public user + `{ company, subscription, invoice }`
-- 400 invalid, expired, or already completed checkout
+- 400 invalid, expired, already completed, or a Growth/Business checkout (`Coming soon — choose Starter`)
 - 409 email already used
 - 503 when `NODE_ENV === "production"`, or tables missing
 

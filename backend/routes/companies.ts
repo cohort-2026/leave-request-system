@@ -1,6 +1,7 @@
 import { Router } from "express";
 import bcrypt from "bcrypt";
 import multer from "multer";
+import { PLAN_COMING_SOON } from "../billing/catalog.js";
 import {
   completePaidSignup,
   createSignupCheckout,
@@ -880,6 +881,10 @@ companiesRouter.post("/signup", async (req, res) => {
       res.status(400).json({ error: "Unknown plan" });
       return;
     }
+    if (created === "coming_soon") {
+      res.status(400).json({ error: PLAN_COMING_SOON });
+      return;
+    }
     res.status(201).json(created);
   } catch (err: unknown) {
     if (isCompaniesTableMissing(err)) {
@@ -914,6 +919,10 @@ companiesRouter.post("/signup/mock-pay", async (req, res) => {
     }
     if (created === "used") {
       res.status(400).json({ error: CHECKOUT_USED });
+      return;
+    }
+    if (created === "coming_soon") {
+      res.status(400).json({ error: PLAN_COMING_SOON });
       return;
     }
     const verifyToken = await issueVerificationToken(created.user.id);
