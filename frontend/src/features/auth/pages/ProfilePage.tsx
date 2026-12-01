@@ -1,8 +1,9 @@
-import { useEffect, useState, type ComponentProps } from 'react'
+import { useEffect, useState, type ComponentProps, type ReactNode } from 'react'
 import { Navigate } from 'react-router-dom'
 import { PageShell } from '../../../app/layouts/PageShell'
 import { useAuth } from '../../../app/providers/useAuth'
 import { Avatar, AvatarFallback } from '../../../components/ui/avatar'
+import { Badge } from '../../../components/ui/badge'
 import { Button } from '../../../components/ui/button'
 import {
   Card,
@@ -76,7 +77,7 @@ function Fact({
   extra,
 }: {
   label: string
-  value: string
+  value: ReactNode
   extra?: Record<string, string>
 }) {
   return (
@@ -310,58 +311,69 @@ export function ProfilePage() {
   return (
     <PageShell title="Profile" eyebrow={roleLabel[session.role]}>
       <div className="grid gap-6 md:grid-cols-2 md:items-start">
-        <Card>
-          <CardHeader>
-            <div className="flex items-center gap-4">
-              <Avatar size="lg" className="data-[size=lg]:size-16">
-                <AvatarFallback className="bg-primary/15 text-lg font-medium text-primary">
-                  {initials(session.displayName)}
-                </AvatarFallback>
-              </Avatar>
-              <div className="min-w-0">
-                <CardTitle className="truncate">{session.displayName}</CardTitle>
-                <CardDescription className="truncate">
-                  {session.email}
-                </CardDescription>
+        <div className="grid gap-6">
+          <Card>
+            <CardHeader>
+              <div className="flex items-center gap-4">
+                <Avatar size="lg" className="data-[size=lg]:size-16">
+                  <AvatarFallback className="bg-primary/15 text-lg font-medium text-primary">
+                    {initials(session.displayName)}
+                  </AvatarFallback>
+                </Avatar>
+                <div className="min-w-0">
+                  <CardTitle className="truncate">{session.displayName}</CardTitle>
+                  <CardDescription className="truncate">
+                    {session.email}
+                  </CardDescription>
+                </div>
               </div>
-            </div>
-          </CardHeader>
-          <form onSubmit={handleDetails}>
-            <CardContent className="grid gap-5">
-              {detailsError ? (
-                <Alert tone="error">{detailsError}</Alert>
-              ) : null}
-              {detailsMessage ? (
-                <Alert tone="success">{detailsMessage}</Alert>
-              ) : null}
-              <Field
-                label="Display name"
-                name="displayName"
-                autoComplete="name"
-                value={displayName}
-                onChange={(event) => setDisplayName(event.target.value)}
-                disabled={savingDetails}
-              />
-              <dl className="grid gap-4 sm:grid-cols-2">
-                <Fact label="Email" value={session.email} />
-                <Fact label="Role" value={roleLabel[session.role]} />
-                <Fact
-                  label="Company"
-                  value={session.companyName ?? 'None'}
-                  extra={{
-                    'data-company-id': String(session.companyId ?? ''),
-                  }}
+            </CardHeader>
+            <form onSubmit={handleDetails}>
+              <CardContent className="grid gap-5">
+                {detailsError ? (
+                  <Alert tone="error">{detailsError}</Alert>
+                ) : null}
+                {detailsMessage ? (
+                  <Alert tone="success">{detailsMessage}</Alert>
+                ) : null}
+                <Field
+                  label="Display name"
+                  name="displayName"
+                  autoComplete="name"
+                  value={displayName}
+                  onChange={(event) => setDisplayName(event.target.value)}
+                  disabled={savingDetails}
                 />
-                <Fact label="Status" value={statusLabel[session.status]} />
-              </dl>
-            </CardContent>
-            <CardFooter className="justify-end">
-              <Button type="submit" disabled={savingDetails}>
-                {savingDetails ? 'Saving…' : 'Save display name'}
-              </Button>
-            </CardFooter>
-          </form>
-        </Card>
+                <dl className="grid gap-4 sm:grid-cols-2">
+                  <Fact label="Email" value={session.email} />
+                  <Fact label="Role" value={roleLabel[session.role]} />
+                  <Fact
+                    label="Company"
+                    value={session.companyName ?? 'None'}
+                    extra={{
+                      'data-company-id': String(session.companyId ?? ''),
+                    }}
+                  />
+                  <Fact
+                    label="Status"
+                    value={
+                      <Badge variant="secondary">
+                        {statusLabel[session.status]}
+                      </Badge>
+                    }
+                  />
+                </dl>
+              </CardContent>
+              <CardFooter className="justify-end">
+                <Button type="submit" disabled={savingDetails}>
+                  {savingDetails ? 'Saving…' : 'Save display name'}
+                </Button>
+              </CardFooter>
+            </form>
+          </Card>
+
+          <NotificationPrefsCard />
+        </div>
 
         <div className="grid gap-6">
           {session.role === 'manager' || session.role === 'company_admin' ? (
@@ -405,7 +417,9 @@ export function ProfilePage() {
                     No delegations scheduled.
                   </p>
                 )}
-                {!delegationLoading && eligibleDelegates.length === 0 ? (
+                {!delegationLoading &&
+                !delegationError &&
+                eligibleDelegates.length === 0 ? (
                   <p className="text-sm text-muted-foreground">
                     No other active manager or HR reviewer is available to
                     delegate to.
@@ -459,7 +473,12 @@ export function ProfilePage() {
                     />
                   </div>
                   <div>
-                    <Button type="submit" disabled={delegationSaving}>
+                    <Button
+                      type="submit"
+                      disabled={
+                        delegationSaving || eligibleDelegates.length === 0
+                      }
+                    >
                       {delegationSaving ? 'Saving…' : 'Save delegation'}
                     </Button>
                   </div>
@@ -577,13 +596,16 @@ export function ProfilePage() {
                     className="w-fit max-w-48 rounded-lg border bg-card p-3"
                     dangerouslySetInnerHTML={{ __html: enrollment.qrSvg }}
                   />
-                  <Field
-                    label="Secret"
-                    name="totp-secret"
-                    value={enrollment.secret}
-                    readOnly
-                    className="font-mono text-muted-foreground"
-                  />
+                  <dl>
+                    <Fact
+                      label="Secret"
+                      value={
+                        <code className="font-mono break-all">
+                          {enrollment.secret}
+                        </code>
+                      }
+                    />
+                  </dl>
                   <Field
                     label="6-digit code"
                     name="code"
@@ -631,7 +653,6 @@ export function ProfilePage() {
           </Card>
         </div>
       </div>
-      <NotificationPrefsCard />
     </PageShell>
   )
 }
