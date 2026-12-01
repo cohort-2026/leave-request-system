@@ -2,6 +2,7 @@
  * Usage: <FileSlot label="Supporting file" name="attachment" />
  */
 import type { InputHTMLAttributes } from 'react'
+import { Input } from '../../components/ui/input'
 
 type FileSlotProps = {
   label: string
@@ -23,7 +24,7 @@ export function FileSlot({
   return (
     <label className={classes} htmlFor={inputId}>
       {label}
-      <input id={inputId} name={name} type="file" {...rest} />
+      <Input id={inputId} name={name} type="file" {...rest} />
       {error ? <span className="field-error">{error}</span> : null}
     </label>
   )

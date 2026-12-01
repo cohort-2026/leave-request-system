@@ -432,7 +432,7 @@ export function ProfilePage() {
                     <select
                       id="delegationUser"
                       name="delegationUser"
-                      className="h-10 w-full rounded-md border border-input bg-background px-3 text-sm"
+                      className="h-10 w-full rounded-lg border border-input bg-background px-3 text-sm"
                       value={delegateUserId}
                       required
                       disabled={delegationSaving || eligibleDelegates.length === 0}

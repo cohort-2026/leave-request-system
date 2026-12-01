@@ -15,17 +15,17 @@ function WindowChrome({
   children: ReactNode
 }) {
   return (
-    <div className="overflow-hidden rounded-xl border border-stone-200 bg-white shadow-[0_18px_50px_-24px_rgba(28,25,23,0.35)]">
-      <div className="flex items-center gap-2 border-b border-stone-200 bg-stone-50 px-3 py-2">
+    <div className="overflow-hidden rounded-xl border border-border bg-card shadow-[0_18px_50px_-24px_rgba(28,25,23,0.35)]">
+      <div className="flex items-center gap-2 border-b border-border bg-muted px-3 py-2">
         <span className="flex gap-1" aria-hidden="true">
-          <span className="size-2 rounded-full bg-stone-300" />
-          <span className="size-2 rounded-full bg-stone-300" />
-          <span className="size-2 rounded-full bg-stone-300" />
+          <span className="size-2 rounded-full bg-muted-foreground/40" />
+          <span className="size-2 rounded-full bg-muted-foreground/40" />
+          <span className="size-2 rounded-full bg-muted-foreground/40" />
         </span>
-        <p className="truncate text-[11px] font-medium text-stone-500">{title}</p>
+        <p className="truncate text-[11px] font-medium text-muted-foreground">{title}</p>
       </div>
-      <div className="flex items-center gap-1 border-b border-stone-200 px-3 py-2">
-        <span className="mr-2 flex size-6 items-center justify-center rounded-md bg-emerald-600 text-[10px] font-semibold text-white">
+      <div className="flex items-center gap-1 border-b border-border px-3 py-2">
+        <span className="mr-2 flex size-6 items-center justify-center rounded-lg bg-primary text-[10px] font-semibold text-primary-foreground">
           A
         </span>
         {tabs.map((tab) => (
@@ -34,15 +34,15 @@ function WindowChrome({
             className={cn(
               'rounded-md px-2 py-1 text-[11px]',
               tab === activeTab
-                ? 'bg-emerald-50 font-medium text-emerald-800'
-                : 'text-stone-500',
+                ? 'bg-secondary font-medium text-secondary-foreground'
+                : 'text-muted-foreground',
             )}
           >
             {tab}
           </span>
         ))}
       </div>
-      <div className="bg-[#faf8f5] p-3">{children}</div>
+      <div className="bg-background p-3">{children}</div>
     </div>
   )
 }
@@ -56,8 +56,8 @@ function HomeBody() {
 
   return (
     <>
-      <p className="text-[13px] font-semibold text-stone-900">Welcome back, Thandi</p>
-      <p className="mt-0.5 text-[11px] text-stone-500">
+      <p className="text-[13px] font-semibold text-foreground">Welcome back, Thandi</p>
+      <p className="mt-0.5 text-[11px] text-muted-foreground">
         12 days still available this year
       </p>
       <div className="mt-3 grid grid-cols-3 gap-2">
@@ -74,14 +74,14 @@ function HomeBody() {
           </div>
         ))}
       </div>
-      <div className="mt-3 rounded-lg border border-stone-200 bg-white px-3 py-2">
-        <p className="text-[10px] font-medium uppercase tracking-wide text-stone-400">
+      <div className="mt-3 rounded-lg border border-border bg-card px-3 py-2">
+        <p className="text-[10px] font-medium uppercase tracking-wide text-muted-foreground">
           Pending
         </p>
         <div className="mt-1.5 flex items-center justify-between gap-2">
           <div>
-            <p className="text-[12px] font-medium text-stone-900">Annual leave</p>
-            <p className="text-[11px] text-stone-500">18–20 Nov · 3 working days</p>
+            <p className="text-[12px] font-medium text-foreground">Annual leave</p>
+            <p className="text-[11px] text-muted-foreground">18–20 Nov · 3 working days</p>
           </div>
           <span className="rounded-full bg-amber-50 px-2 py-0.5 text-[10px] font-medium text-amber-800">
             Waiting
@@ -100,29 +100,29 @@ function ApprovalsBody() {
 
   return (
     <>
-      <p className="text-[13px] font-semibold text-stone-900">Approvals</p>
-      <p className="mt-0.5 text-[11px] text-stone-500">2 requests waiting on you</p>
+      <p className="text-[13px] font-semibold text-foreground">Approvals</p>
+      <p className="mt-0.5 text-[11px] text-muted-foreground">2 requests waiting on you</p>
       <div className="mt-3 space-y-2">
         {rows.map((row) => (
           <div
             key={row.name}
-            className="flex items-center justify-between gap-2 rounded-lg border border-stone-200 bg-white px-3 py-2"
+            className="flex items-center justify-between gap-2 rounded-lg border border-border bg-card px-3 py-2"
           >
             <div>
-              <p className="text-[12px] font-medium text-stone-900">{row.name}</p>
-              <p className="text-[11px] text-stone-500">
+              <p className="text-[12px] font-medium text-foreground">{row.name}</p>
+              <p className="text-[11px] text-muted-foreground">
                 {row.type} · {row.dates}
               </p>
             </div>
-            <span className="text-[11px] text-stone-500">{row.days}</span>
+            <span className="text-[11px] text-muted-foreground">{row.days}</span>
           </div>
         ))}
       </div>
       <div className="mt-2 flex justify-end gap-1.5">
-        <span className="rounded-md border border-stone-200 bg-white px-2 py-1 text-[11px] text-stone-600">
+        <span className="rounded-md border border-border bg-card px-2 py-1 text-[11px] text-muted-foreground">
           Decline
         </span>
-        <span className="rounded-md bg-emerald-600 px-2 py-1 text-[11px] font-medium text-white">
+        <span className="rounded-md bg-primary px-2 py-1 text-[11px] font-medium text-primary-foreground">
           Approve
         </span>
       </div>
@@ -141,13 +141,13 @@ function CalendarBody() {
 
   return (
     <>
-      <p className="text-[13px] font-semibold text-stone-900">November 2026</p>
-      <p className="mt-0.5 text-[11px] text-stone-500">Team leave and public holidays</p>
+      <p className="text-[13px] font-semibold text-foreground">November 2026</p>
+      <p className="mt-0.5 text-[11px] text-muted-foreground">Team leave and public holidays</p>
       <div className="mt-3 grid grid-cols-5 gap-1">
         {days.map((day, index) => (
           <span
             key={`${day}-${index}`}
-            className="text-center text-[10px] font-medium text-stone-400"
+            className="text-center text-[10px] font-medium text-muted-foreground"
           >
             {day}
           </span>
@@ -160,8 +160,8 @@ function CalendarBody() {
               className={cn(
                 'flex h-8 items-center justify-center rounded-md text-[11px]',
                 mark === 'leave' && 'bg-violet-100 font-medium text-violet-800',
-                mark === 'holiday' && 'bg-stone-200 font-medium text-stone-700',
-                !mark && 'bg-white text-stone-600',
+                mark === 'holiday' && 'bg-muted font-medium text-foreground',
+                !mark && 'bg-card text-muted-foreground',
               )}
             >
               {i + 2}

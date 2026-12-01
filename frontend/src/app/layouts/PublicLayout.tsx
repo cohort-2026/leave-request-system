@@ -15,9 +15,9 @@ export function PublicLayout() {
         <div className="public-card public-card--company-signup">
           <Link
             to={paths.home}
-            className="mb-6 inline-flex items-center gap-2 text-sm font-semibold tracking-tight text-stone-900 no-underline"
+            className="mb-6 inline-flex items-center gap-2 text-sm font-semibold tracking-tight text-foreground no-underline"
           >
-            <span className="flex size-8 items-center justify-center rounded-lg bg-emerald-600 text-white">
+            <span className="flex size-8 items-center justify-center rounded-lg bg-primary text-primary-foreground">
               <CalendarDays aria-hidden="true" className="size-4" />
             </span>
             Leave request
@@ -35,7 +35,7 @@ export function PublicLayout() {
           to={paths.login}
           className="flex flex-col items-center gap-2 text-foreground no-underline"
         >
-          <span className="flex size-10 items-center justify-center rounded-xl bg-primary text-primary-foreground">
+          <span className="flex size-10 items-center justify-center rounded-lg bg-primary text-primary-foreground">
             <CalendarDays aria-hidden="true" className="size-5" />
           </span>
           <span className="text-lg font-semibold tracking-tight">

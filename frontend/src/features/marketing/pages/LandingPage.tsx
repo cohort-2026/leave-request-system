@@ -83,23 +83,23 @@ function CtaRow({ className = '' }: { className?: string }) {
 export function LandingPage() {
   return (
     <div>
-      <section className="border-b border-stone-200">
+      <section className="border-b border-border">
         <div className="mx-auto grid max-w-6xl items-center gap-12 px-5 py-14 sm:px-8 lg:grid-cols-[minmax(0,1fr)_minmax(0,28rem)] lg:gap-16 lg:py-20">
           <div>
-            <p className="text-sm font-medium text-emerald-700">Leave for companies</p>
-            <h1 className="mt-3 max-w-xl text-[2.15rem] font-semibold tracking-tight text-stone-900 sm:text-5xl sm:leading-[1.08]">
+            <p className="text-sm font-medium text-primary">Leave for companies</p>
+            <h1 className="mt-3 max-w-xl text-[2.15rem] font-semibold tracking-tight text-foreground sm:text-5xl sm:leading-[1.08]">
               Leave requests, without the spreadsheet.
             </h1>
-            <p className="mt-5 max-w-lg text-base leading-7 text-stone-600 sm:text-lg">
+            <p className="mt-5 max-w-lg text-base leading-7 text-muted-foreground sm:text-lg">
               Staff book time off. Managers approve it. Each company keeps its
               own people, rules, and calendar, billed monthly in Rand.
             </p>
             <CtaRow className="mt-8" />
-            <p className="mt-4 text-sm text-stone-500">
+            <p className="mt-4 text-sm text-muted-foreground">
               First month due at signup.{' '}
               <Link
                 to={paths.pricing}
-                className="font-medium text-stone-800 underline-offset-4 hover:underline"
+                className="font-medium text-foreground underline-offset-4 hover:underline"
               >
                 See pricing in ZAR
               </Link>
@@ -109,22 +109,22 @@ export function LandingPage() {
         </div>
       </section>
 
-      <section className="border-b border-stone-200 bg-white">
+      <section className="border-b border-border bg-card">
         <div className="mx-auto grid max-w-6xl gap-8 px-5 py-10 sm:grid-cols-3 sm:px-8">
-          <p className="text-sm leading-6 text-stone-600">
-            <span className="block font-semibold text-stone-900">
+          <p className="text-sm leading-6 text-muted-foreground">
+            <span className="block font-semibold text-foreground">
               One workspace per company
             </span>
             People, leave types, and the calendar stay inside that company.
           </p>
-          <p className="text-sm leading-6 text-stone-600">
-            <span className="block font-semibold text-stone-900">
+          <p className="text-sm leading-6 text-muted-foreground">
+            <span className="block font-semibold text-foreground">
               Balances you can show staff
             </span>
             Entitled, taken, pending, and available — including half days.
           </p>
-          <p className="text-sm leading-6 text-stone-600">
-            <span className="block font-semibold text-stone-900">
+          <p className="text-sm leading-6 text-muted-foreground">
+            <span className="block font-semibold text-foreground">
               Starter from R199 / month
             </span>
             Start on Starter today. Growth and Business are coming soon. Seat
@@ -134,26 +134,26 @@ export function LandingPage() {
       </section>
 
       <section className="mx-auto max-w-6xl px-5 py-16 sm:px-8">
-        <p className="text-sm font-medium text-emerald-700">How it works</p>
-        <h2 className="mt-2 max-w-xl text-3xl font-semibold tracking-tight text-stone-900">
+        <p className="text-sm font-medium text-primary">How it works</p>
+        <h2 className="mt-2 max-w-xl text-3xl font-semibold tracking-tight text-foreground">
           Open the company, then run leave from there.
         </h2>
         <ol className="mt-10 grid gap-8 sm:grid-cols-3">
           {steps.map((step) => (
             <li key={step.n}>
-              <span className="inline-flex size-8 items-center justify-center rounded-full border border-stone-200 text-sm font-semibold text-stone-800">
+              <span className="inline-flex size-8 items-center justify-center rounded-full border border-border text-sm font-semibold text-foreground">
                 {step.n}
               </span>
-              <h3 className="mt-4 text-base font-semibold text-stone-900">
+              <h3 className="mt-4 text-base font-semibold text-foreground">
                 {step.title}
               </h3>
-              <p className="mt-2 text-sm leading-6 text-stone-600">{step.body}</p>
+              <p className="mt-2 text-sm leading-6 text-muted-foreground">{step.body}</p>
             </li>
           ))}
         </ol>
       </section>
 
-      <section className="border-y border-stone-200 bg-white">
+      <section className="border-y border-border bg-card">
         <div className="mx-auto max-w-6xl space-y-20 px-5 py-16 sm:px-8">
           {jobs.map((job, index) => (
             <div
@@ -161,10 +161,10 @@ export function LandingPage() {
               className="grid items-center gap-10 lg:grid-cols-2 lg:gap-16"
             >
               <div className={index % 2 === 1 ? 'lg:order-2' : undefined}>
-                <h2 className="text-2xl font-semibold tracking-tight text-stone-900 sm:text-3xl">
+                <h2 className="text-2xl font-semibold tracking-tight text-foreground sm:text-3xl">
                   {job.title}
                 </h2>
-                <p className="mt-4 max-w-md text-base leading-7 text-stone-600">
+                <p className="mt-4 max-w-md text-base leading-7 text-muted-foreground">
                   {job.body}
                 </p>
               </div>
@@ -180,33 +180,33 @@ export function LandingPage() {
       <section className="mx-auto max-w-6xl px-5 py-16 sm:px-8">
         <div className="flex flex-wrap items-end justify-between gap-4">
           <div>
-            <p className="text-sm font-medium text-emerald-700">Pricing</p>
-            <h2 className="mt-2 text-3xl font-semibold tracking-tight text-stone-900">
+            <p className="text-sm font-medium text-primary">Pricing</p>
+            <h2 className="mt-2 text-3xl font-semibold tracking-tight text-foreground">
               Monthly plans in Rand
             </h2>
           </div>
           <Link
             to={paths.pricing}
-            className="text-sm font-medium text-stone-800 underline-offset-4 hover:underline"
+            className="text-sm font-medium text-foreground underline-offset-4 hover:underline"
           >
             Full pricing
           </Link>
         </div>
         <div className="mt-10 grid gap-4 sm:grid-cols-3">
           {PLANS.map((plan) => (
-            <Card key={plan.id} className="bg-white py-5 ring-stone-200">
+            <Card key={plan.id} className="bg-card py-5 ring-border">
               <CardHeader className="gap-2">
                 <div className="flex items-center justify-between gap-2">
-                  <CardTitle className="text-sm font-medium text-stone-500">
+                  <CardTitle className="text-sm font-medium text-muted-foreground">
                     {plan.name}
                   </CardTitle>
                   {plan.comingSoon ? (
                     <Badge variant="secondary">Coming soon</Badge>
                   ) : null}
                 </div>
-                <p className="text-3xl font-semibold tracking-tight text-stone-900">
+                <p className="text-3xl font-semibold tracking-tight text-foreground">
                   {plan.priceLabel}
-                  <span className="ml-1 text-sm font-normal text-stone-500">
+                  <span className="ml-1 text-sm font-normal text-muted-foreground">
                     / month
                   </span>
                 </p>
@@ -230,29 +230,29 @@ export function LandingPage() {
             </Card>
           ))}
         </div>
-        <p className="mt-4 text-sm text-stone-500">{VAT_NOTE}</p>
+        <p className="mt-4 text-sm text-muted-foreground">{VAT_NOTE}</p>
       </section>
 
-      <section className="border-t border-stone-200 bg-white">
+      <section className="border-t border-border bg-card">
         <div className="mx-auto max-w-3xl px-5 py-16 sm:px-8">
-          <h2 className="text-2xl font-semibold tracking-tight text-stone-900">
+          <h2 className="text-2xl font-semibold tracking-tight text-foreground">
             Questions before you start
           </h2>
-          <div className="mt-8 divide-y divide-stone-200 border-y border-stone-200">
+          <div className="mt-8 divide-y divide-border border-y border-border">
             {faqs.map((item) => (
               <details key={item.q} className="group py-4">
-                <summary className="cursor-pointer list-none text-base font-medium text-stone-900 marker:content-none [&::-webkit-details-marker]:hidden">
+                <summary className="cursor-pointer list-none text-base font-medium text-foreground marker:content-none [&::-webkit-details-marker]:hidden">
                   <span className="flex items-start justify-between gap-4">
                     {item.q}
-                    <span className="mt-0.5 text-stone-400 group-open:hidden">
+                    <span className="mt-0.5 text-muted-foreground group-open:hidden">
                       +
                     </span>
-                    <span className="mt-0.5 hidden text-stone-400 group-open:inline">
+                    <span className="mt-0.5 hidden text-muted-foreground group-open:inline">
                       −
                     </span>
                   </span>
                 </summary>
-                <p className="mt-2 max-w-prose text-sm leading-6 text-stone-600">
+                <p className="mt-2 max-w-prose text-sm leading-6 text-muted-foreground">
                   {item.a}
                 </p>
               </details>
@@ -261,12 +261,12 @@ export function LandingPage() {
         </div>
       </section>
 
-      <section className="border-t border-stone-200">
+      <section className="border-t border-border">
         <div className="mx-auto max-w-6xl px-5 py-16 sm:px-8">
-          <h2 className="max-w-xl text-3xl font-semibold tracking-tight text-stone-900">
+          <h2 className="max-w-xl text-3xl font-semibold tracking-tight text-foreground">
             Start the company, then invite the team.
           </h2>
-          <p className="mt-3 max-w-lg text-base leading-7 text-stone-600">
+          <p className="mt-3 max-w-lg text-base leading-7 text-muted-foreground">
             You will verify email and set an authenticator before anyone books
             leave. That is the same path staff use after they join.
           </p>

@@ -2,6 +2,7 @@
  * Usage: <TextField label="Email" name="email" type="email" />
  */
 import type { InputHTMLAttributes, ReactNode } from 'react'
+import { Input } from '../../components/ui/input'
 
 type TextFieldProps = {
   label: string
@@ -34,7 +35,7 @@ export function TextField({
   return (
     <label className={classes} htmlFor={inputId}>
       {label}
-      <input
+      <Input
         id={inputId}
         name={name}
         {...rest}

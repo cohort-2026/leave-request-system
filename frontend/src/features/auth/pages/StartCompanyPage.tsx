@@ -144,7 +144,7 @@ export function StartCompanyPage() {
             <label className="grid gap-1 text-sm font-medium text-foreground">
               Brand colour
               <input
-                className="h-10 w-full cursor-pointer rounded-md border border-input bg-background p-1"
+                className="h-10 w-full cursor-pointer rounded-lg border border-input bg-background p-1"
                 type="color"
                 value={primary}
                 disabled={submitting}
@@ -157,7 +157,7 @@ export function StartCompanyPage() {
             <label className="grid gap-1 text-sm font-medium text-foreground">
               Button hover
               <input
-                className="h-10 w-full cursor-pointer rounded-md border border-input bg-background p-1"
+                className="h-10 w-full cursor-pointer rounded-lg border border-input bg-background p-1"
                 type="color"
                 value={accent}
                 disabled={submitting}

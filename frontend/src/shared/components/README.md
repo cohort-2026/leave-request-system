@@ -2,6 +2,13 @@
 
 Plain controls with props and variants. No data fetching. Colour, type, and spacing come from `src/index.css`. Do not put raw hex on a page if a token exists.
 
+## UI consistency
+
+- Prefer `@/components/ui/*` for new UI.
+- Use semantic token classes (`bg-primary`, `text-foreground`, `bg-background`, `border-border`, `text-muted-foreground`) over palette utilities such as `emerald-*` / `stone-*` or raw hex when a token exists.
+- Default interactive control radius is `rounded-lg` (from `--radius`). Cards and panels use `rounded-xl`. Status chips stay pill-shaped.
+- Shared `Button`, `TextField`, `Select`, `DateField`, and `FileSlot` wrap the shadcn primitives so auth and app screens share the same shape and colour.
+
 ## shadcn/ui primitives
 
 shadcn/ui primitives live separately in `src/components/ui` and use the `@/` alias. Use these for new UI while existing pages can keep using the shared controls below.

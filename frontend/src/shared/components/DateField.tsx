@@ -2,6 +2,7 @@
  * Usage: <DateField label="Start" name="start" />
  */
 import type { InputHTMLAttributes } from 'react'
+import { Input } from '../../components/ui/input'
 
 type DateFieldProps = {
   label: string
@@ -23,7 +24,7 @@ export function DateField({
   return (
     <label className={classes} htmlFor={inputId}>
       {label}
-      <input id={inputId} name={name} type="date" {...rest} />
+      <Input id={inputId} name={name} type="date" {...rest} />
       {error ? <span className="field-error">{error}</span> : null}
     </label>
   )

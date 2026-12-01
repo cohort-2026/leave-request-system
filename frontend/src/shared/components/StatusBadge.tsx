@@ -3,7 +3,7 @@
  */
 import type { HTMLAttributes } from 'react'
 import { Badge } from '../../components/ui/badge'
-
+import { cn } from '../../lib/utils'
 
 export type RequestStatus =
   | 'pending'
@@ -22,6 +22,18 @@ const labels: Record<RequestStatus, string> = {
   pending_hr: 'Awaiting HR',
 }
 
+const toneClass: Record<RequestStatus, string> = {
+  pending: 'border-transparent bg-badge-pending text-warning hover:bg-badge-pending',
+  approved: 'border-transparent bg-badge-approved text-success hover:bg-badge-approved',
+  rejected: 'border-transparent bg-badge-rejected text-destructive hover:bg-badge-rejected',
+  cancelled:
+    'border-transparent bg-badge-waiting text-muted-foreground hover:bg-badge-waiting',
+  waiting:
+    'border-transparent bg-badge-pending-hr text-[color-mix(in_srgb,var(--color-leave-parental)_70%,var(--color-text))] hover:bg-badge-pending-hr',
+  pending_hr:
+    'border-transparent bg-badge-pending-hr text-[color-mix(in_srgb,var(--color-leave-parental)_70%,var(--color-text))] hover:bg-badge-pending-hr',
+}
+
 type StatusBadgeProps = {
   status: RequestStatus
   className?: string
@@ -32,32 +44,14 @@ export function StatusBadge({
   className = '',
   ...rest
 }: StatusBadgeProps) {
-    if (status === 'cancelled') {
-    return (
-      <Badge
-        variant="secondary"
-        data-status={status}
-        className={[
-          'border-slate-200 bg-slate-100 text-slate-700 hover:bg-slate-100',
-          className,
-        ]
-          .filter(Boolean)
-          .join(' ')}
-        {...rest}
-      >
-        {labels[status]}
-      </Badge>
-    )
-  }
-
-  const tone = status === 'pending_hr' ? 'pending_hr' : status
-  const classes = ['status-badge', `status-badge-${tone}`, className]
-    .filter(Boolean)
-    .join(' ')
-
   return (
-    <span data-status={status} className={classes} {...rest}>
+    <Badge
+      variant="secondary"
+      data-status={status}
+      className={cn(toneClass[status], className)}
+      {...rest}
+    >
       {labels[status]}
-    </span>
+    </Badge>
   )
 }

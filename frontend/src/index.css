@@ -223,8 +223,7 @@ a:not([data-slot]):not([data-sidebar]) {
   gap: 1rem;
 }
 
-.auth-form .button-primary,
-.auth-form .button-secondary,
+.auth-form [data-slot='button'],
 .auth-wide {
   width: 100%;
   min-height: 2.85rem;
@@ -237,7 +236,7 @@ a:not([data-slot]):not([data-sidebar]) {
   width: 100%;
   min-height: 2.85rem;
   border: 1px solid var(--color-primary);
-  border-radius: 4px;
+  border-radius: var(--radius-lg);
   padding: var(--spacing-field) var(--spacing-stack);
   text-decoration: none;
 }
@@ -279,7 +278,7 @@ a:not([data-slot]):not([data-sidebar]) {
   display: grid;
   gap: 0.35rem;
   background: color-mix(in srgb, var(--color-muted-foreground) 10%, var(--color-surface));
-  border-radius: 8px;
+  border-radius: var(--radius-lg);
   font-variant-numeric: tabular-nums;
 }
 
@@ -424,31 +423,25 @@ a:not([data-slot]):not([data-sidebar]) {
   font-weight: 600;
 }
 
-.company-signup-layout .field input {
+.company-signup-layout .field input,
+.company-signup-layout .field [data-slot='input'] {
   min-height: 2.85rem;
   border-color: var(--input);
-  border-radius: var(--radius-md);
+  border-radius: var(--radius-lg);
   font-weight: 400;
 }
 
-.company-signup-layout .field input:focus-visible {
+.company-signup-layout .field input:focus-visible,
+.company-signup-layout .field [data-slot='input']:focus-visible {
   border-color: var(--color-primary);
 }
 
-.company-signup-layout .button-primary {
+.company-signup-layout [data-slot='button'][data-variant='default'] {
   width: 100%;
   min-height: 3rem;
   margin-top: 0.35rem;
-  border-radius: var(--radius-md);
+  border-radius: var(--radius-lg);
   font-weight: 650;
-  background: var(--color-primary);
-  border-color: var(--color-primary);
-  color: var(--color-primary-foreground);
-}
-
-.company-signup-layout .button-primary:hover:not(:disabled) {
-  background: var(--color-primary-hover);
-  border-color: var(--color-primary-hover);
 }
 
 .company-signup-layout .page > .stack > p:last-child {
@@ -589,11 +582,11 @@ button:not([data-slot='button']) {
   font: inherit;
 }
 
-input:not([data-slot='input']),
-select {
+input:not([data-slot='input']):not([data-slot='select']),
+select:not([data-slot='select']) {
   padding: var(--spacing-field) var(--spacing-field);
-  border: 1px solid var(--color-muted-foreground);
-  border-radius: 4px;
+  border: 1px solid var(--color-input);
+  border-radius: var(--radius-lg);
   background: var(--color-surface);
   color: var(--color-text);
 }
@@ -601,8 +594,8 @@ select {
 button:not([data-slot='button']) {
   width: fit-content;
   padding: var(--spacing-field) var(--spacing-stack);
-  border: 1px solid var(--color-muted-foreground);
-  border-radius: 4px;
+  border: 1px solid var(--color-input);
+  border-radius: var(--radius-lg);
   background: var(--color-surface);
   color: var(--color-text);
   cursor: pointer;
@@ -612,14 +605,14 @@ button:not([data-slot='button']) {
 
 button:not([data-slot='button']):focus-visible,
 input:not([data-slot='input']):focus-visible,
-select:focus-visible {
+select:not([data-slot='select']):focus-visible {
   outline: 2px solid var(--color-focus);
   outline-offset: 2px;
 }
 
 button:not([data-slot='button']):disabled,
 input:not([data-slot='input']):disabled,
-select:disabled {
+select:not([data-slot='select']):disabled {
   cursor: not-allowed;
 }
 
@@ -628,7 +621,7 @@ button:not([data-slot='button']):disabled {
 }
 
 input:not([data-slot='input']):disabled,
-select:disabled {
+select:not([data-slot='select']):disabled {
   background: color-mix(in srgb, var(--color-muted-foreground) 16%, var(--color-surface));
   color: var(--color-muted-foreground);
   border-color: color-mix(in srgb, var(--color-muted-foreground) 55%, var(--color-surface));
@@ -637,6 +630,7 @@ select:disabled {
 button.button-primary {
   background: var(--color-primary);
   border-color: var(--color-primary);
+  border-radius: var(--radius-lg);
   color: var(--color-primary-foreground);
 }
 
@@ -647,13 +641,15 @@ button.button-primary:hover:not(:disabled) {
 
 .button-secondary {
   background: var(--color-surface);
-  border-color: var(--color-muted-foreground);
+  border-color: var(--color-border);
+  border-radius: var(--radius-lg);
   color: var(--color-text);
 }
 
 .button-danger {
-  background: var(--color-surface);
-  border-color: var(--color-danger);
+  background: color-mix(in srgb, var(--color-danger) 10%, var(--color-surface));
+  border-color: transparent;
+  border-radius: var(--radius-lg);
   color: var(--color-danger);
 }
 
@@ -667,8 +663,8 @@ button.button-primary:hover:not(:disabled) {
 
 .alert {
   padding: var(--spacing-stack);
-  border-radius: 8px;
-  border: 1px solid var(--color-muted-foreground);
+  border-radius: var(--radius-lg);
+  border: 1px solid var(--color-border);
   background: var(--color-surface);
 }
 
@@ -709,7 +705,7 @@ button.button-primary:hover:not(:disabled) {
 
 .status-badge-pending {
   background: var(--color-badge-pending);
-  color: #b45309;
+  color: var(--color-warning);
 }
 
 .status-badge-approved {
@@ -719,18 +715,18 @@ button.button-primary:hover:not(:disabled) {
 
 .status-badge-rejected {
   background: var(--color-badge-rejected);
-  color: #e11d48;
+  color: var(--color-destructive);
 }
 
 .status-badge-cancelled {
-  background: #f1f5f9;
-  color: #475569;
+  background: var(--color-badge-waiting);
+  color: var(--color-muted-foreground);
 }
 
 .status-badge-waiting,
 .status-badge-pending_hr {
   background: var(--color-badge-pending-hr);
-  color: #0369a1;
+  color: color-mix(in srgb, var(--color-leave-parental) 70%, var(--color-text));
 }
 
 .page-header {
@@ -824,8 +820,8 @@ button.button-primary:hover:not(:disabled) {
   display: grid;
   gap: var(--spacing-field);
   padding: var(--spacing-stack);
-  border: 1px dashed var(--color-muted-foreground);
-  border-radius: 8px;
+  border: 1px dashed var(--color-border);
+  border-radius: var(--radius-xl);
   background: var(--color-surface);
 }
 
@@ -875,7 +871,7 @@ button.button-primary:hover:not(:disabled) {
 .modal {
   padding: 0;
   border: 1px solid color-mix(in srgb, var(--color-muted-foreground) 40%, var(--color-surface));
-  border-radius: 8px;
+  border-radius: var(--radius-xl);
   max-width: 28rem;
   width: calc(100% - 2rem);
   background: var(--color-surface);
@@ -946,7 +942,7 @@ button.button-primary:hover:not(:disabled) {
   }
 
   .public-card {
-    border-radius: 12px;
+    border-radius: var(--radius-xl);
     padding: 1.25rem;
   }
 }

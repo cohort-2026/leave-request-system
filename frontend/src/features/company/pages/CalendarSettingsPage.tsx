@@ -416,7 +416,7 @@ export function CalendarSettingsPage() {
                   value={holidayDate}
                   required
                   disabled={addingHoliday}
-                  className="h-9 rounded-md border border-input bg-background px-3 text-sm"
+                  className="h-9 rounded-lg border border-input bg-background px-3 text-sm"
                   onChange={(event) => setHolidayDate(event.target.value)}
                 />
               </label>
@@ -429,7 +429,7 @@ export function CalendarSettingsPage() {
                   maxLength={120}
                   required
                   disabled={addingHoliday}
-                  className="h-9 rounded-md border border-input bg-background px-3 text-sm"
+                  className="h-9 rounded-lg border border-input bg-background px-3 text-sm"
                   onChange={(event) => setHolidayName(event.target.value)}
                 />
               </label>

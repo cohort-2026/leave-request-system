@@ -154,7 +154,7 @@ export function ResetPasswordPage() {
                   aria-live="polite"
                   className={
                     passwordLengthValid
-                      ? 'text-emerald-700 dark:text-emerald-400'
+                      ? 'text-success'
                       : undefined
                   }
                 >
@@ -189,7 +189,7 @@ export function ResetPasswordPage() {
                   aria-live="polite"
                   className={
                     passwordsMatch
-                      ? 'text-emerald-700 dark:text-emerald-400'
+                      ? 'text-success'
                       : undefined
                   }
                 >
