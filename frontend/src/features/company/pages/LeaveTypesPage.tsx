@@ -117,7 +117,8 @@ function formatCycle(months: number | null): string {
 
 function formatDocumentRule(days: number | null): string {
   if (days === null) return 'Not required'
-  return `After ${days} ${days === 1 ? 'day' : 'days'}`
+  if (days === 0) return 'Always required'
+  return `After more than ${days} ${days === 1 ? 'day' : 'days'}`
 }
 
 function validateForm(form: LeaveTypeForm): string | null {

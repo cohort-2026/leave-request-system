@@ -372,7 +372,7 @@ export function TeamReviewPage() {
   const canDecide =
     request.status === 'pending' || request.status === 'pending_hr'
   const awaitingDocument =
-    request.status === 'pending' &&
+    (request.status === 'pending' || request.status === 'pending_hr') &&
     request.documentRequired &&
     !request.supportingFileName
   const firstName = request.employeeName.trim().split(/\s+/)[0] || 'them'

@@ -69,9 +69,10 @@ export function documentIsRequired(
   requiresDocumentAfterDays: number | null,
   workingDaysCount: number,
 ): boolean {
+  if (requiresDocumentAfterDays === 0) return workingDaysCount > 0;
   return (
     requiresDocumentAfterDays !== null &&
-    workingDaysCount >= requiresDocumentAfterDays
+    workingDaysCount > requiresDocumentAfterDays
   );
 }
 

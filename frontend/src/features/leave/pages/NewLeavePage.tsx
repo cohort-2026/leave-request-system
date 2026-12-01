@@ -284,7 +284,9 @@ export function NewLeavePage({ editMode = false }: { editMode?: boolean }) {
     currentPreview?.data?.documentRequired ??
     (documentRequiredAfter != null &&
       workingDays !== undefined &&
-      workingDays >= documentRequiredAfter)
+      (documentRequiredAfter === 0
+        ? workingDays > 0
+        : workingDays > documentRequiredAfter))
   const missingReason = needsReason && reason.trim().length === 0
   const missingFile =
     documentRequired &&
@@ -373,7 +375,7 @@ export function NewLeavePage({ editMode = false }: { editMode?: boolean }) {
       ? 'No supporting file is required for this type.'
       : documentRequiredAfter === 0
         ? 'A supporting file is required.'
-        : `A supporting file is required after ${documentRequiredAfter} working days.`)
+        : `A supporting file is required after more than ${documentRequiredAfter} working days.`)
   const balanceAfter =
     currentPreview?.data && 'availableAfter' in currentPreview.data
       ? currentPreview.data.availableAfter
