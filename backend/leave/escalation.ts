@@ -1,11 +1,6 @@
 import type { PoolClient } from "pg";
 import { pool } from "../db.js";
-import {
-  appOrigin,
-  leaveDecision,
-  leaveEscalated,
-  sendMail,
-} from "../mail/index.js";
+import { enqueueNotification } from "../notifications.js";
 import { applyApprovedLeaveToBalance } from "./balances.js";
 import { requiresHrReview } from "./approvalChain.js";
 import { recordEvent } from "./events.js";
@@ -220,25 +215,33 @@ export async function runDueWorkingDayEscalations(
       if (assignment.rowCount !== 1) continue;
 
       result.escalated += 1;
+      const notificationClient = await pool.connect();
       try {
-        await sendMail({
-          to: reviewer.email,
-          ...leaveEscalated({
-            requestId: request.id,
-            reviewerName: reviewer.name,
-            requesterName: request.employee_name,
-            leaveTypeName: request.leave_type,
-            startDate: request.start_date,
-            endDate: request.end_date,
-            workingDaysCount: Number(request.working_days_count),
-            actionUrl: new URL(`/team/queue/${request.id}`, appOrigin()).toString(),
-          }),
+        await notificationClient.query("BEGIN");
+        await enqueueNotification(notificationClient, {
+          companyId: request.company_id,
+          userId: reviewer.id,
+          leaveRequestId: request.id,
+          category: "escalation",
+          title: "Leave request escalated",
+          body: `${request.employee_name}'s ${request.leave_type} request is ready for HR escalation.`,
+          linkPath: `/team/queue/${request.id}`,
+          email: reviewer.email,
+          template: "leave-escalated",
+          payload: {
+            text: `${request.employee_name}'s ${request.leave_type} request is ready for HR escalation.`,
+            html: `<p>${request.employee_name}'s ${request.leave_type} request is ready for HR escalation.</p>`,
+          },
         });
+        await notificationClient.query("COMMIT");
       } catch (error) {
+        await notificationClient.query("ROLLBACK");
         console.error("Working-day escalation notification failed", {
           requestId: request.id,
           message: error instanceof Error ? error.message : "Unknown error",
         });
+      } finally {
+        notificationClient.release();
       }
     } catch (error) {
       const message =
@@ -458,34 +461,57 @@ async function processRequest(
 
   if (!due) return "skipped";
   if (outcome === "approved") {
-    await sendMail({
-      to: due.employee_email,
-      ...leaveDecision({
-        requestId: due.id,
-        requesterName: due.employee_name,
-        status: "approved",
-        leaveTypeName: due.leave_type,
-        startDate: due.start_date,
-        endDate: due.end_date,
-        workingDaysCount: Number(due.working_days_count),
-        decisionReason: AUTO_APPROVE_REASON,
-        actionUrl: new URL(`/leave/${due.id}`, appOrigin()).toString(),
-      }),
-    });
+    const notificationClient = await pool.connect();
+    try {
+      await notificationClient.query("BEGIN");
+      await enqueueNotification(notificationClient, {
+        companyId: due.company_id,
+        userId: due.employee_user_id,
+        leaveRequestId: due.id,
+        category: "decision",
+        title: "Leave automatically approved",
+        body: `Your ${due.leave_type} leave request was approved.`,
+        linkPath: `/leave/${due.id}`,
+        email: due.employee_email,
+        template: "leave-decision",
+        payload: {
+          text: `Your ${due.leave_type} leave request was approved.`,
+          html: "<p>Your leave request was approved.</p>",
+        },
+      });
+      await notificationClient.query("COMMIT");
+    } catch (error) {
+      await notificationClient.query("ROLLBACK");
+      throw error;
+    } finally {
+      notificationClient.release();
+    }
   } else if (outcome === "escalated" && reviewer) {
-    await sendMail({
-      to: reviewer.email,
-      ...leaveEscalated({
-        requestId: due.id,
-        reviewerName: reviewer.name,
-        requesterName: due.employee_name,
-        leaveTypeName: due.leave_type,
-        startDate: due.start_date,
-        endDate: due.end_date,
-        workingDaysCount: Number(due.working_days_count),
-        actionUrl: new URL(`/team/queue/${due.id}`, appOrigin()).toString(),
-      }),
-    });
+    const notificationClient = await pool.connect();
+    try {
+      await notificationClient.query("BEGIN");
+      await enqueueNotification(notificationClient, {
+        companyId: due.company_id,
+        userId: reviewer.id,
+        leaveRequestId: due.id,
+        category: "escalation",
+        title: "Leave request escalated",
+        body: `${due.employee_name}'s ${due.leave_type} request was escalated to you.`,
+        linkPath: `/team/queue/${due.id}`,
+        email: reviewer.email,
+        template: "leave-escalated",
+        payload: {
+          text: `${due.employee_name}'s ${due.leave_type} request was escalated to you.`,
+          html: `<p>${due.employee_name}'s ${due.leave_type} request was escalated to you.</p>`,
+        },
+      });
+      await notificationClient.query("COMMIT");
+    } catch (error) {
+      await notificationClient.query("ROLLBACK");
+      throw error;
+    } finally {
+      notificationClient.release();
+    }
   }
   return outcome;
 }

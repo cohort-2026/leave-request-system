@@ -1,8 +1,4 @@
-import { ApiError, apiRequest } from '../../services/api'
-
-// GET/POST/PATCH /api/notifications* until #282 ships. A 404 uses a
-// per-user local store so the bell, unread count, and Profile prefs can
-// be reviewed against the issue done-when.
+import { apiRequest } from '../../services/api'
 
 export const NOTIFICATION_CATEGORIES = [
   'request',
@@ -276,94 +272,26 @@ function readStore(): LocalStore {
   }
 }
 
-function writeStore(store: LocalStore) {
-  if (typeof window === 'undefined') return
-  window.localStorage.setItem(storageKey(), JSON.stringify(store))
-}
-
-function localList(): NotificationList {
-  const notifications = newestFirst(readStore().notifications)
-  return {
-    notifications,
-    unreadCount: notifications.filter((item) => item.readAt == null).length,
-  }
-}
-
-async function withFallback<T>(request: () => Promise<T>, fallback: () => T) {
-  try {
-    return await request()
-  } catch (error) {
-    if (error instanceof ApiError && error.status === 404) {
-      return fallback()
-    }
-    throw error
-  }
-}
-
 export function listNotifications() {
-  return withFallback(
-    () => apiRequest<unknown>('/api/notifications').then(parseList),
-    localList,
-  )
+  return apiRequest<unknown>('/api/notifications').then(parseList)
 }
 
 export function listNotificationPrefs() {
-  return withFallback(
-    async () => {
-      try {
-        return parsePrefs(await apiRequest<unknown>('/api/notifications/prefs'))
-      } catch (error) {
-        if (!(error instanceof ApiError) || error.status !== 404) throw error
-        const body = await apiRequest<unknown>('/api/notifications')
-        const record = asRecord(body)
-        if (record && (record.prefs || record.preferences)) {
-          return parsePrefs(body)
-        }
-        throw error
-      }
-    },
-    () => readStore().prefs,
-  )
+  return apiRequest<unknown>('/api/notifications/prefs').then(parsePrefs)
 }
 
 export function markNotificationRead(id: number) {
-  return withFallback(
-    () =>
-      apiRequest<unknown>(`/api/notifications/${id}/read`, {
-        method: 'POST',
-      }).then(() => undefined),
-    () => {
-      const store = readStore()
-      const readAt = new Date().toISOString()
-      writeStore({
-        ...store,
-        notifications: store.notifications.map((item) =>
-          item.id === id && item.readAt == null ? { ...item, readAt } : item,
-        ),
-      })
-    },
-  ).then(() => {
+  return apiRequest<unknown>(`/api/notifications/${id}/read`, {
+    method: 'POST',
+  }).then(() => {
     notifyNotificationsUpdated()
   })
 }
 
 export function markAllNotificationsRead() {
-  return withFallback(
-    () =>
-      apiRequest<unknown>('/api/notifications/read-all', {
-        method: 'POST',
-      }).then(() => undefined),
-    () => {
-      const store = readStore()
-      const readAt = new Date().toISOString()
-      writeStore({
-        ...store,
-        notifications: store.notifications.map((item) =>
-          item.readAt == null ? { ...item, readAt } : item,
-        ),
-      })
-    },
-  ).then(() => {
+  return apiRequest<unknown>('/api/notifications/read-all', {
+    method: 'POST',
+  }).then(() => {
     notifyNotificationsUpdated()
   })
 }
@@ -378,25 +306,8 @@ export function patchNotificationPref(
       item.category === category ? { category, emailEnabled } : item,
     ),
   )
-  return withFallback(
-    async () => {
-      const body = await apiRequest<unknown>('/api/notifications/prefs', {
-        method: 'PATCH',
-        body: JSON.stringify({ category, emailEnabled }),
-      })
-      const record = asRecord(body)
-      if (
-        Array.isArray(body) ||
-        record?.prefs ||
-        record?.preferences
-      ) {
-        return parsePrefs(body)
-      }
-      return merged
-    },
-    () => {
-      writeStore({ ...readStore(), prefs: merged })
-      return merged
-    },
-  )
+  return apiRequest<unknown>('/api/notifications/prefs', {
+    method: 'PATCH',
+    body: JSON.stringify({ category, emailEnabled }),
+  }).then(() => merged)
 }

@@ -24,3 +24,9 @@ export function saveCompanyLeaveRules(rules: CompanyLeaveRules) {
     body: JSON.stringify(rules),
   })
 }
+
+export function runScheduledJobs() {
+  return apiRequest<unknown>('/api/internal/jobs/hr-run', {
+    method: 'POST',
+  })
+}
