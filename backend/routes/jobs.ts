@@ -21,56 +21,66 @@ function authorized(req: Request): boolean {
 }
 
 async function retryOutbox() {
-  const result = await pool.query<{
-    id: number;
-    to_address: string;
-    subject: string;
-    payload: Record<string, unknown>;
-    attempts: number;
-  }>(
-    `SELECT id, to_address, subject, payload, attempts
-     FROM outbox
-     WHERE channel = 'email'
-       AND status IN ('queued', 'failed')
-       AND attempts < 3
-       AND scheduled_at <= NOW()
-     ORDER BY scheduled_at, id
-     LIMIT 100
-     FOR UPDATE SKIP LOCKED`,
-  );
-
+  const client = await pool.connect();
   let sent = 0;
   let failed = 0;
-  for (const row of result.rows) {
-    try {
-      await sendMail({
-        to: row.to_address,
-        subject: row.subject,
-        text: typeof row.payload.text === "string"
-          ? row.payload.text
-          : String(row.payload.body ?? row.subject),
-        html: typeof row.payload.html === "string"
-          ? row.payload.html
-          : `<p>${String(row.payload.body ?? row.subject)}</p>`,
-      });
-      await pool.query(
-        `UPDATE outbox
-         SET status = 'sent', sent_at = NOW(), attempts = attempts + 1, last_error = NULL
-         WHERE id = $1`,
-        [row.id],
-      );
-      sent++;
-    } catch (error) {
-      const attempts = row.attempts + 1;
-      const message = error instanceof Error ? error.message : "Unknown mail error";
-      await pool.query(
-        `UPDATE outbox
-         SET status = $2, attempts = $3, last_error = $4
-         WHERE id = $1`,
-        [row.id, attempts >= 3 ? "failed" : "queued", attempts, message],
-      );
-      failed++;
+  try {
+    await client.query("BEGIN");
+    const result = await client.query<{
+      id: number;
+      to_address: string;
+      subject: string;
+      payload: Record<string, unknown>;
+      attempts: number;
+    }>(
+      `SELECT id, to_address, subject, payload, attempts
+       FROM outbox
+       WHERE channel = 'email'
+         AND status IN ('queued', 'failed')
+         AND attempts < 3
+         AND scheduled_at <= NOW()
+       ORDER BY scheduled_at, id
+       LIMIT 100
+       FOR UPDATE SKIP LOCKED`,
+    );
+
+    for (const row of result.rows) {
+      try {
+        await sendMail({
+          to: row.to_address,
+          subject: row.subject,
+          text: typeof row.payload.text === "string"
+            ? row.payload.text
+            : String(row.payload.body ?? row.subject),
+          html: typeof row.payload.html === "string"
+            ? row.payload.html
+            : `<p>${String(row.payload.body ?? row.subject)}</p>`,
+        });
+        await client.query(
+          `UPDATE outbox
+           SET status = 'sent', sent_at = NOW(), attempts = attempts + 1, last_error = NULL
+           WHERE id = $1`,
+          [row.id],
+        );
+        sent++;
+      } catch (error) {
+        const attempts = row.attempts + 1;
+        const message = error instanceof Error ? error.message : "Unknown mail error";
+        await client.query(
+          `UPDATE outbox
+           SET status = $2, attempts = $3, last_error = $4
+           WHERE id = $1`,
+          [row.id, attempts >= 3 ? "failed" : "queued", attempts, message],
+        );
+        failed++;
+      }
     }
+    await client.query("COMMIT");
+  } catch (error) {
+    await client.query("ROLLBACK");
+    throw error;
+  } finally {
+    client.release();
   }
   return { sent, failed };
 }

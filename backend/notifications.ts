@@ -17,6 +17,7 @@ export type EnqueueNotificationInput = {
   linkPath?: string | null;
   email: string | null;
   template: string;
+  subject?: string;
   payload: Record<string, unknown>;
 };
 
@@ -60,7 +61,7 @@ export async function enqueueNotification(
           input.companyId,
           notification.rows[0].id,
           input.email,
-          input.title,
+          input.subject ?? input.title,
           JSON.stringify({ template: input.template, ...input.payload }),
         ],
       );
