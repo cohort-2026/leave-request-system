@@ -10,27 +10,7 @@ type UnimplementedApiFeature = {
   issue: number
 }
 
-const UNIMPLEMENTED_API_FEATURES: readonly UnimplementedApiFeature[] = [
-  {
-    methods: ['GET'],
-    match: (pathname) =>
-      pathname === '/api/notifications' ||
-      pathname === '/api/notifications/prefs',
-    issue: 282,
-  },
-  {
-    methods: ['POST'],
-    match: (pathname) =>
-      pathname === '/api/notifications/read-all' ||
-      /^\/api\/notifications\/[^/]+\/read$/.test(pathname),
-    issue: 282,
-  },
-  {
-    methods: ['PATCH'],
-    match: (pathname) => pathname === '/api/notifications/prefs',
-    issue: 282,
-  },
-]
+const UNIMPLEMENTED_API_FEATURES: readonly UnimplementedApiFeature[] = []
 
 function pathnameOf(path: string): string {
   const withoutQuery = path.split('?')[0] ?? path

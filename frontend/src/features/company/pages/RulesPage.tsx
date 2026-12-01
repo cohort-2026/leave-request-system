@@ -26,6 +26,7 @@ import { ApiError } from '../../../services/api'
 import { Alert } from '../../../shared/components'
 import {
   getCompanyLeaveRules,
+  runScheduledJobs,
   saveCompanyLeaveRules,
   type CompanyLeaveRules,
   type StaffReviewer,
@@ -87,6 +88,8 @@ export function RulesPage() {
   const [saveError, setSaveError] = useState<string | null>(null)
   const [saved, setSaved] = useState(false)
   const [saving, setSaving] = useState(false)
+  const [runningJobs, setRunningJobs] = useState(false)
+  const [jobsMessage, setJobsMessage] = useState<string | null>(null)
 
   useEffect(() => {
     let cancelled = false
@@ -143,6 +146,24 @@ export function RulesPage() {
     }
   }
 
+  async function handleRunJobs() {
+    setRunningJobs(true)
+    setJobsMessage(null)
+    setSaveError(null)
+    try {
+      await runScheduledJobs()
+      setJobsMessage('Scheduled jobs completed.')
+    } catch (error: unknown) {
+      setSaveError(
+        error instanceof ApiError
+          ? error.message
+          : 'Could not run scheduled jobs.',
+      )
+    } finally {
+      setRunningJobs(false)
+    }
+  }
+
   const canSave =
     rules !== null &&
     isValidRules(rules) &&
@@ -160,6 +181,7 @@ export function RulesPage() {
         {loadError ? <Alert tone="error">{loadError}</Alert> : null}
         {saveError ? <Alert tone="error">{saveError}</Alert> : null}
         {saved ? <Alert tone="success">Company rules saved.</Alert> : null}
+        {jobsMessage ? <Alert tone="success">{jobsMessage}</Alert> : null}
         {loading ? <p className="muted">Loading company rules…</p> : null}
 
         <Alert tone="info">
@@ -438,7 +460,15 @@ export function RulesPage() {
               </CardContent>
             </Card>
 
-            <div className="flex justify-end">
+            <div className="flex flex-wrap justify-between gap-2">
+              <Button
+                type="button"
+                variant="outline"
+                disabled={runningJobs}
+                onClick={() => void handleRunJobs()}
+              >
+                {runningJobs ? 'Running jobs…' : 'Run jobs now'}
+              </Button>
               <Button type="submit" disabled={!canSave}>
                 {saving ? 'Saving…' : 'Save rules'}
               </Button>

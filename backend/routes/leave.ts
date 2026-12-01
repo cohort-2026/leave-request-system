@@ -7,6 +7,7 @@ import { Router, type NextFunction, type Request, type Response } from "express"
 import multer, { type MulterError } from "multer";
 import type { Pool, PoolClient } from "pg";
 import { pool } from "../db.js";
+import { enqueueNotification } from "../notifications.js";
 import {
   assertSupportingFile,
   asciiDownloadName,
@@ -1298,6 +1299,85 @@ leaveRouter.post(
           balanceDelta: autoApprove ? -Number(request.working_days_count) : null,
         });
 
+        const requesterName = employee.display_name ?? employee.email;
+        if (documentDeferred) {
+          const mail = leaveDocumentReminder({
+            requestId: request.id,
+            requesterName,
+            leaveTypeName,
+            startDate: request.start_date,
+            endDate: request.end_date,
+            workingDaysCount,
+            actionUrl: new URL(`/leave/${request.id}`, appOrigin()).toString(),
+          });
+          await enqueueNotification(client, {
+            companyId,
+            userId: employee.id,
+            leaveRequestId: request.id,
+            category: "reminder",
+            title: "Supporting document reminder",
+            body: `${leaveTypeName} leave is submitted but supporting documents are still required.`,
+            linkPath: `/leave/${request.id}`,
+            email: employee.email,
+            template: "leave-document-reminder",
+            subject: mail.subject,
+            payload: { text: mail.text, html: mail.html },
+          });
+        } else if (reviewer) {
+          const mail = leaveSubmitted({
+            requestId: request.id,
+            reviewerName: reviewer.name,
+            requesterName,
+            leaveTypeName,
+            startDate: request.start_date,
+            endDate: request.end_date,
+            workingDaysCount,
+            actionUrl: new URL(
+              `/team/queue/${request.id}`,
+              appOrigin(),
+            ).toString(),
+          });
+          await enqueueNotification(client, {
+            companyId,
+            userId: reviewer.id,
+            leaveRequestId: request.id,
+            category: "request",
+            title: "New leave request",
+            body: `${requesterName} submitted ${leaveTypeName} leave.`,
+            linkPath: `/team/queue/${request.id}`,
+            email: reviewer.email,
+            template: "leave-submitted",
+            subject: mail.subject,
+            payload: { text: mail.text, html: mail.html },
+          });
+        }
+        if (autoApprove) {
+          const mail = leaveDecision({
+            requestId: request.id,
+            requesterName,
+            status: "approved",
+            leaveTypeName,
+            startDate: request.start_date,
+            endDate: request.end_date,
+            workingDaysCount,
+            decisionReason: null,
+            actionUrl: new URL(`/leave/${request.id}`, appOrigin()).toString(),
+          });
+          await enqueueNotification(client, {
+            companyId,
+            userId: employee.id,
+            leaveRequestId: request.id,
+            category: "decision",
+            title: "Leave automatically approved",
+            body: `Your ${leaveTypeName} leave request was approved.`,
+            linkPath: `/leave/${request.id}`,
+            email: employee.email,
+            template: "leave-decision",
+            subject: mail.subject,
+            payload: { text: mail.text, html: mail.html },
+          });
+        }
+
         await client.query("COMMIT");
       } catch (error) {
         await client.query("ROLLBACK");
@@ -1331,55 +1411,6 @@ leaveRouter.post(
           });
         } catch (error) {
           console.error("On-behalf notification failed for leave request", {
-            requestId: request.id,
-            message: error instanceof Error ? error.message : "Unknown error",
-          });
-        }
-      }
-
-      if (documentDeferred) {
-        try {
-          await sendMail({
-            to: employee.email,
-            ...leaveDocumentReminder({
-              requestId: request.id,
-              requesterName: employeeName,
-              leaveTypeName,
-              startDate: request.start_date,
-              endDate: request.end_date,
-              workingDaysCount,
-              actionUrl: new URL(
-                `/leave/${request.id}`,
-                appOrigin(),
-              ).toString(),
-            }),
-          });
-        } catch (error) {
-          console.error("Document reminder failed for leave request", {
-            requestId: request.id,
-            message: error instanceof Error ? error.message : "Unknown error",
-          });
-        }
-      } else if (reviewer) {
-        try {
-          await sendMail({
-            to: reviewer.email,
-            ...leaveSubmitted({
-              requestId: request.id,
-              reviewerName: reviewer.name,
-              requesterName: employeeName,
-              leaveTypeName,
-              startDate: request.start_date,
-              endDate: request.end_date,
-              workingDaysCount,
-              actionUrl: new URL(
-                `/team/queue/${request.id}`,
-                appOrigin(),
-              ).toString(),
-            }),
-          });
-        } catch (error) {
-          console.error("Reviewer notification failed for leave request", {
             requestId: request.id,
             message: error instanceof Error ? error.message : "Unknown error",
           });
@@ -2197,60 +2228,80 @@ async function notifyDocumentReviewer(input: {
   endDate: string;
   workingDaysCount: number;
 }): Promise<void> {
+  const reviewer = await findDocumentNotifyReviewer(
+    input.companyId,
+    input.employeeUserId,
+    pool,
+  );
+  if (!reviewer) return;
+  const client = await pool.connect();
   try {
-    const reviewer = await findDocumentNotifyReviewer(
-      input.companyId,
-      input.employeeUserId,
-      pool,
-    );
-    if (!reviewer) return;
-    await sendMail({
-      to: reviewer.email,
-      ...leaveSubmitted({
-        requestId: input.requestId,
-        reviewerName: reviewer.name,
-        requesterName: input.employeeName,
-        leaveTypeName: input.leaveTypeName,
-        startDate: input.startDate,
-        endDate: input.endDate,
-        workingDaysCount: input.workingDaysCount,
-        actionUrl: new URL(
-          `/team/queue/${input.requestId}`,
-          appOrigin(),
-        ).toString(),
-      }),
+    await client.query("BEGIN");
+    await enqueueNotification(client, {
+      companyId: input.companyId,
+      userId: reviewer.id,
+      leaveRequestId: input.requestId,
+      category: "request",
+      title: "Supporting document uploaded",
+      body: `${input.employeeName} uploaded a supporting document.`,
+      linkPath: `/team/queue/${input.requestId}`,
+      email: reviewer.email,
+      template: "leave-submitted",
+      payload: {
+        text: `${input.employeeName} uploaded a supporting document.`,
+        html: `<p>${input.employeeName} uploaded a supporting document.</p>`,
+      },
     });
+    await client.query("COMMIT");
   } catch (error) {
+    await client.query("ROLLBACK");
     console.error("Reviewer document notification failed", {
       requestId: input.requestId,
       message: error instanceof Error ? error.message : "Unknown error",
     });
+  } finally {
+    client.release();
   }
 }
 
 async function notifyRequester(row: QueueRequestRow, status: "approved" | "rejected", decisionReason: string | null) {
+  const mail = leaveDecision({
+    requestId: row.id,
+    requesterName: row.employee_name,
+    status,
+    leaveTypeName: row.leave_type,
+    startDate: row.start_date,
+    endDate: row.end_date,
+    workingDaysCount: Number(row.working_days_count),
+    decisionReason,
+    actionUrl: new URL(`/leave/${row.id}`, appOrigin()).toString(),
+  });
+  const client = await pool.connect();
   try {
-    await sendMail({
-      to: row.employee_email,
-      ...leaveDecision({
-        requestId: row.id,
-        requesterName: row.employee_name,
-        status,
-        leaveTypeName: row.leave_type,
-        startDate: row.start_date,
-        endDate: row.end_date,
-        workingDaysCount: Number(row.working_days_count),
-        decisionReason,
-        actionUrl: new URL(`/leave/${row.id}`, appOrigin()).toString(),
-      }),
+    await client.query("BEGIN");
+    await enqueueNotification(client, {
+      companyId: row.company_id,
+      userId: row.employee_user_id,
+      leaveRequestId: row.id,
+      category: "decision",
+      title: status === "approved" ? "Leave approved" : "Leave rejected",
+      body: `Your ${row.leave_type} leave request was ${status}.${decisionReason ? ` ${decisionReason}` : ""}`,
+      linkPath: `/leave/${row.id}`,
+      email: row.employee_email,
+      template: "leave-decision",
+      subject: mail.subject,
+      payload: { text: mail.text, html: mail.html },
     });
+    await client.query("COMMIT");
   } catch (error) {
+    await client.query("ROLLBACK");
     console.error("Requester notification failed for leave request", {
       requestId: row.id,
       status,
       message: error instanceof Error ? error.message : "Unknown error",
     });
-    return;
+  } finally {
+    client.release();
   }
 }
 
@@ -2895,29 +2946,35 @@ leaveRouter.post(
     }
 
     if (cancelled.reviewer_email && cancelled.reviewer_name) {
-      try {
-        await sendMail({
-          to: cancelled.reviewer_email,
-          ...leaveCancelled({
+      if (cancelled.reviewer_user_id) {
+        const client = await pool.connect();
+        try {
+          await client.query("BEGIN");
+          await enqueueNotification(client, {
+            companyId: cancelled.company_id,
+            userId: cancelled.reviewer_user_id,
+            leaveRequestId: cancelled.id,
+            category: "request",
+            title: "Leave request cancelled",
+            body: `${cancelled.employee_name} cancelled ${cancelled.leave_type} leave.`,
+            linkPath: `/team/queue/${cancelled.id}`,
+            email: cancelled.reviewer_email,
+            template: "leave-cancelled",
+            payload: {
+              text: `${cancelled.employee_name} cancelled ${cancelled.leave_type} leave.`,
+              html: `<p>${cancelled.employee_name} cancelled ${cancelled.leave_type} leave.</p>`,
+            },
+          });
+          await client.query("COMMIT");
+        } catch (error) {
+          await client.query("ROLLBACK");
+          console.error("Reviewer cancellation notification failed", {
             requestId: cancelled.id,
-            reviewerName: cancelled.reviewer_name,
-            requesterName: cancelled.employee_name,
-            leaveTypeName: cancelled.leave_type,
-            startDate: cancelled.start_date,
-            endDate: cancelled.end_date,
-            wasApproved: cancelledWasApproved,
-            reason: cancelReason,
-            actionUrl: new URL(
-              `/team/queue/${cancelled.id}`,
-              appOrigin(),
-            ).toString(),
-          }),
-        });
-      } catch (error) {
-        console.error("Reviewer cancellation notification failed", {
-          requestId: cancelled.id,
-          message: error instanceof Error ? error.message : "Unknown error",
-        });
+            message: error instanceof Error ? error.message : "Unknown error",
+          });
+        } finally {
+          client.release();
+        }
       }
     }
 
@@ -3136,28 +3193,33 @@ leaveRouter.post(
     }
 
     if (sentToHr && nextReviewer) {
+      const client = await pool.connect();
       try {
-        await sendMail({
-          to: nextReviewer.email,
-          ...leaveSubmitted({
-            requestId: decided.id,
-            reviewerName: nextReviewer.name,
-            requesterName: decided.employee_name,
-            leaveTypeName: decided.leave_type,
-            startDate: decided.start_date,
-            endDate: decided.end_date,
-            workingDaysCount: Number(decided.working_days_count),
-            actionUrl: new URL(
-              `/team/queue/${decided.id}`,
-              appOrigin(),
-            ).toString(),
-          }),
+        await client.query("BEGIN");
+        await enqueueNotification(client, {
+          companyId: decided.company_id,
+          userId: nextReviewer.id,
+          leaveRequestId: decided.id,
+          category: "request",
+          title: "Leave request needs HR review",
+          body: `${decided.employee_name} submitted ${decided.leave_type} leave for HR review.`,
+          linkPath: `/team/queue/${decided.id}`,
+          email: nextReviewer.email,
+          template: "leave-submitted",
+          payload: {
+            text: `${decided.employee_name} submitted ${decided.leave_type} leave for HR review.`,
+            html: `<p>${decided.employee_name} submitted ${decided.leave_type} leave for HR review.</p>`,
+          },
         });
+        await client.query("COMMIT");
       } catch (error) {
+        await client.query("ROLLBACK");
         console.error("HR reviewer notification failed for leave request", {
           requestId: decided.id,
           message: error instanceof Error ? error.message : "Unknown error",
         });
+      } finally {
+        client.release();
       }
     } else {
       await notifyRequester(decided, "approved", null);

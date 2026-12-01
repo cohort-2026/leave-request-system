@@ -23,6 +23,8 @@ import { homeRouter } from "./routes/home.js";
 import { escalationsRouter } from "./routes/escalations.js";
 import { platformRouter } from "./routes/platform.js";
 import { delegationsRouter } from "./routes/delegations.js";
+import { notificationsRouter } from "./routes/notifications.js";
+import { jobsRouter } from "./routes/jobs.js";
 
 const app = express();
 
@@ -57,6 +59,8 @@ app.use("/api/me", delegationsRouter);
 app.use("/api/auth", authSsoRouter);
 app.use("/api/dev", escalationsRouter);
 app.use("/api/platform", platformRouter);
+app.use("/api/notifications", notificationsRouter);
+app.use("/api/internal/jobs", jobsRouter);
 
 app.use(
   (
