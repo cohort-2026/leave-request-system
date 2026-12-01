@@ -137,6 +137,14 @@ export function mockPayAllowed(): boolean {
   );
 }
 
+/** Local mock IdP only. Default off. Production always refuses, even if set. */
+export function mockSsoAllowed(): boolean {
+  return (
+    process.env.NODE_ENV !== "production" &&
+    process.env.ALLOW_MOCK_SSO === "true"
+  );
+}
+
 export function slugFromName(name: string): string {
   const slug = name
     .toLowerCase()

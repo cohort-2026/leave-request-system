@@ -43,6 +43,12 @@ company and records an invoice as paid without charging a card. Anyone who can
 reach the public signup flow can use it, so enable it only for the demo and
 remove the variable afterward.
 
+`ALLOW_MOCK_PAY` does not enable company SSO. Mock SSO is a separate flag
+(`ALLOW_MOCK_SSO`) that defaults off and is always refused when
+`NODE_ENV=production`. Leave both `ALLOW_MOCK_SSO` and the frontend
+`VITE_ALLOW_MOCK_SSO` unset until a real Itthynk identity provider is
+configured. The login page hides the SSO box unless `VITE_ALLOW_MOCK_SSO=true`.
+
 The repository root is configured as one Vercel project with two services:
 `frontend` (Vite) and `backend` (Node.js container running Express). In
 Vercel's project setup, use the

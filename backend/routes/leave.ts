@@ -16,7 +16,15 @@ import {
   MAX_SUPPORTING_FILE_BYTES,
   UnsupportedSupportingFileError,
 } from "../leave/supportingFile.js";
-import { enqueueNotification } from "../notifications.js";
+import {
+  appOrigin,
+  leaveBookedForYou,
+  leaveCancelled,
+  leaveDecision,
+  leaveDocumentReminder,
+  leaveSubmitted,
+  sendMail,
+} from "../mail/index.js";
 import type { AuthedUser } from "../middleware/auth.js";
 import {
   applyApprovedLeaveToBalance,
@@ -73,7 +81,7 @@ const leaveUpload = multer({
   limits: {
     fileSize: MAX_SUPPORTING_FILE_BYTES,
     files: 1,
-    fields: 12,
+    fields: 16,
     fieldNameSize: 100,
     fieldSize: 10_000,
   },
@@ -156,6 +164,113 @@ function parsePositiveInteger(value: unknown): number | null {
         ? Number(value)
         : NaN;
   return Number.isSafeInteger(parsed) && parsed > 0 ? parsed : null;
+}
+
+type LeaveEmployee = {
+  id: number;
+  email: string;
+  role: AuthedUser["role"];
+  display_name: string | null;
+  department_id: number | null;
+};
+
+async function resolveLeaveEmployee(
+  actor: AuthedUser,
+  companyId: number,
+  employeeUserIdValue: unknown,
+  executor: Queryable,
+): Promise<LeaveEmployee> {
+  if (
+    employeeUserIdValue !== undefined &&
+    employeeUserIdValue !== null &&
+    employeeUserIdValue !== "" &&
+    parsePositiveInteger(employeeUserIdValue) === null
+  ) {
+    throw new LeaveRequestError("Invalid employee user id");
+  }
+
+  const requestedId = parsePositiveInteger(employeeUserIdValue);
+  if (!requestedId || requestedId === actor.id) {
+    return {
+      id: actor.id,
+      email: actor.email,
+      role: actor.role,
+      display_name: actor.display_name,
+      department_id: null,
+    };
+  }
+
+  const found = await executor.query<{
+    id: number;
+    email: string;
+    role: AuthedUser["role"];
+    display_name: string | null;
+    company_id: number | null;
+    department_id: number | null;
+    status: string;
+  }>(
+    `SELECT id, email, role, display_name, company_id, department_id, status
+     FROM users
+     WHERE id = $1
+     LIMIT 1`,
+    [requestedId],
+  );
+  const target = found.rows[0];
+  if (!target || target.company_id !== companyId) {
+    throw new LeaveRequestError("Not found", 404);
+  }
+
+  if (actor.role === "staff") {
+    throw new LeaveRequestError("You are not allowed to do that", 403);
+  }
+
+  if (target.status !== "active") {
+    throw new LeaveRequestError("You are not allowed to do that", 403);
+  }
+
+  if (actor.role === "manager") {
+    if (target.role !== "staff") {
+      throw new LeaveRequestError("You are not allowed to do that", 403);
+    }
+    const scope = await executor.query<{ ok: boolean }>(
+      `SELECT EXISTS(
+         SELECT 1
+         FROM users AS actor
+         WHERE actor.id = $1
+           AND actor.company_id = $2
+           AND (
+             (
+               actor.department_id IS NOT NULL
+               AND actor.department_id = $3
+             )
+             OR $3 IN (
+               SELECT departments.id
+               FROM departments
+               WHERE departments.company_id = $2
+                 AND departments.manager_id = actor.id
+             )
+           )
+       ) AS ok`,
+      [actor.id, companyId, target.department_id],
+    );
+    if (!scope.rows[0]?.ok) {
+      throw new LeaveRequestError("You are not allowed to do that", 403);
+    }
+  } else if (actor.role === "company_admin") {
+    if (target.role !== "staff" && target.role !== "manager") {
+      throw new LeaveRequestError("You are not allowed to do that", 403);
+    }
+  } else {
+    throw new LeaveRequestError("You are not allowed to do that", 403);
+  }
+
+  return {
+    id: target.id,
+    email: target.email,
+    role: target.role,
+    display_name: target.display_name,
+    department_id: target.department_id,
+  };
 }
 
 function parseDate(value: unknown): string | null {
@@ -675,6 +790,22 @@ leaveRouter.get(
       });
       return;
     }
+
+    let employee: LeaveEmployee;
+    try {
+      employee = await resolveLeaveEmployee(
+        req.user!,
+        companyId,
+        req.query.employeeUserId,
+        pool,
+      );
+    } catch (error) {
+      if (error instanceof LeaveRequestError) {
+        res.status(error.status).json({ error: error.message, ...error.body });
+        return;
+      }
+      throw error;
+    }
     if (endDate < startDate) {
       res.status(400).json({ error: "End date must be on or after start date" });
       return;
@@ -756,7 +887,7 @@ leaveRouter.get(
     }
 
     const balance = await getBalance(
-      req.user!.id,
+      employee.id,
       companyId,
       leaveTypeId,
       pool,
@@ -785,7 +916,7 @@ leaveRouter.get(
 
     const warnings = await loadLeavePolicyWarnings(pool, {
       companyId,
-      userId: req.user!.id,
+      userId: employee.id,
       leaveTypeId,
       startDate,
       endDate,
@@ -809,11 +940,11 @@ leaveRouter.get(
 
     const reviewer = await findReviewer(
       companyId,
-      req.user!.id,
-      req.user!.role,
+      employee.id,
+      employee.role,
       pool,
     );
-    const autoApprove = !reviewer && req.user!.role === "company_admin";
+    const autoApprove = !reviewer && employee.role === "company_admin";
     const approverName = reviewer?.name ?? (autoApprove ? "Auto-approved" : null);
 
     res.json({
@@ -890,12 +1021,25 @@ leaveRouter.post(
       let reviewer: { id: number; email: string; name: string } | null =
         null;
       let documentDeferred = false;
+      let employee: LeaveEmployee = {
+        id: req.user!.id,
+        email: req.user!.email,
+        role: req.user!.role,
+        display_name: req.user!.display_name,
+        department_id: null,
+      };
 
       try {
         await client.query("BEGIN");
+        employee = await resolveLeaveEmployee(
+          req.user!,
+          companyId,
+          req.body?.employeeUserId,
+          client,
+        );
         await client.query("SELECT pg_advisory_xact_lock($1, $2)", [
           companyId,
-          req.user!.id,
+          employee.id,
         ]);
 
         const leaveType = await getLeaveType(companyId, leaveTypeId, client);
@@ -971,7 +1115,7 @@ leaveRouter.post(
         }
 
         const balance = await getBalance(
-          req.user!.id,
+          employee.id,
           companyId,
           leaveTypeId,
           client,
@@ -1002,7 +1146,7 @@ leaveRouter.post(
           await hasOverlappingLeaveRequest(
             client,
             companyId,
-            req.user!.id,
+            employee.id,
             startDate,
             endDate,
           )
@@ -1014,7 +1158,7 @@ leaveRouter.post(
 
         policyWarnings = await loadLeavePolicyWarnings(client, {
           companyId,
-          userId: req.user!.id,
+          userId: employee.id,
           leaveTypeId,
           startDate,
           endDate,
@@ -1023,13 +1167,13 @@ leaveRouter.post(
 
         reviewer = await findReviewer(
           companyId,
-          req.user!.id,
-          req.user!.role,
+          employee.id,
+          employee.role,
           client,
         );
         const autoApprove =
           !reviewer &&
-          req.user!.role === "company_admin" &&
+          employee.role === "company_admin" &&
           !documentDeferred;
         if (!reviewer && !autoApprove && !documentDeferred) {
           throw new LeaveRequestError(
@@ -1071,7 +1215,7 @@ leaveRouter.post(
              submitted_at`,
           [
             companyId,
-            req.user!.id,
+            employee.id,
             req.user!.id,
             leaveTypeId,
             startDate,
@@ -1115,7 +1259,7 @@ leaveRouter.post(
         }
         if (autoApprove) {
           const applied = await applyApprovedLeaveToBalance(
-            req.user!.id,
+            employee.id,
             companyId,
             leaveTypeId,
             workingDaysCount,
@@ -1144,6 +1288,12 @@ leaveRouter.post(
             startDate: request.start_date,
             endDate: request.end_date,
             workingDays: Number(request.working_days_count),
+            ...(employee.id !== req.user!.id
+              ? {
+                  onBehalfOfName:
+                    employee.display_name ?? employee.email,
+                }
+              : {}),
           },
           balanceDelta: autoApprove ? -Number(request.working_days_count) : null,
         });
@@ -1207,6 +1357,86 @@ leaveRouter.post(
         client.release();
       }
 
+      const employeeName = employee.display_name ?? employee.email;
+      const actorName = req.user!.display_name ?? req.user!.email;
+      const bookedOnBehalf = employee.id !== req.user!.id;
+
+      if (bookedOnBehalf) {
+        try {
+          await sendMail({
+            to: employee.email,
+            ...leaveBookedForYou({
+              requestId: request.id,
+              employeeName,
+              actorName,
+              leaveTypeName,
+              startDate: request.start_date,
+              endDate: request.end_date,
+              workingDaysCount,
+              status: request.status,
+              actionUrl: new URL(
+                `/leave/${request.id}`,
+                appOrigin(),
+              ).toString(),
+            }),
+          });
+        } catch (error) {
+          console.error("On-behalf notification failed for leave request", {
+            requestId: request.id,
+            message: error instanceof Error ? error.message : "Unknown error",
+          });
+        }
+      }
+
+      if (documentDeferred) {
+        try {
+          await sendMail({
+            to: employee.email,
+            ...leaveDocumentReminder({
+              requestId: request.id,
+              requesterName: employeeName,
+              leaveTypeName,
+              startDate: request.start_date,
+              endDate: request.end_date,
+              workingDaysCount,
+              actionUrl: new URL(
+                `/leave/${request.id}`,
+                appOrigin(),
+              ).toString(),
+            }),
+          });
+        } catch (error) {
+          console.error("Document reminder failed for leave request", {
+            requestId: request.id,
+            message: error instanceof Error ? error.message : "Unknown error",
+          });
+        }
+      } else if (reviewer) {
+        try {
+          await sendMail({
+            to: reviewer.email,
+            ...leaveSubmitted({
+              requestId: request.id,
+              reviewerName: reviewer.name,
+              requesterName: employeeName,
+              leaveTypeName,
+              startDate: request.start_date,
+              endDate: request.end_date,
+              workingDaysCount,
+              actionUrl: new URL(
+                `/team/queue/${request.id}`,
+                appOrigin(),
+              ).toString(),
+            }),
+          });
+        } catch (error) {
+          console.error("Reviewer notification failed for leave request", {
+            requestId: request.id,
+            message: error instanceof Error ? error.message : "Unknown error",
+          });
+        }
+      }
+
       res.status(201).json({
         leaveRequest: {
           id: request.id,
@@ -1252,6 +1482,7 @@ type MyLeaveRow = {
   decision_reason: string | null;
   employee_email: string;
   employee_name: string;
+  submitted_by_name: string | null;
   leave_type: string;
   requires_document_after_days: number | null;
   medical_document_after_working_days: number;
@@ -1282,6 +1513,7 @@ const MY_LEAVE_SQL = `SELECT
        lr.decision_reason,
        employee.email AS employee_email,
        COALESCE(employee.display_name, employee.email) AS employee_name,
+       COALESCE(submitter.display_name, submitter.email) AS submitted_by_name,
        leave_types.name AS leave_type,
        leave_types.requires_document_after_days,
        COALESCE(rules.medical_document_after_working_days, 2) AS medical_document_after_working_days,
@@ -1295,6 +1527,8 @@ const MY_LEAVE_SQL = `SELECT
        ON leave_types.id = lr.leave_type_id
      LEFT JOIN users AS reviewer
        ON reviewer.id = lr.reviewer_user_id
+     LEFT JOIN users AS submitter
+       ON submitter.id = lr.submitted_by_user_id
      LEFT JOIN company_leave_rules AS rules
        ON rules.company_id = lr.company_id`;
 
@@ -1326,6 +1560,16 @@ function toMyLeaveItem(row: MyLeaveRow) {
     decisionReason: row.decision_reason,
     reviewerName: row.reviewer_name ?? null,
     approverName: row.reviewer_name ?? null,
+    ...(row.submitted_by_user_id &&
+    row.submitted_by_user_id !== row.employee_user_id &&
+    row.submitted_by_name
+      ? {
+          submittedBy: {
+            id: row.submitted_by_user_id,
+            name: row.submitted_by_name,
+          },
+        }
+      : {}),
   };
 }
 

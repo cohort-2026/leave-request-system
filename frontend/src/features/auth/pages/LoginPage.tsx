@@ -20,6 +20,7 @@ import {
 
 type Step = 'password' | 'account' | 'enroll' | 'totp' | 'recoveryCodes'
 
+// Mock SSO stays off until a real Itthynk IdP is configured.
 const SHOW_SSO_LOGIN = import.meta.env.VITE_ALLOW_MOCK_SSO === 'true'
 
 export function LoginPage() {
