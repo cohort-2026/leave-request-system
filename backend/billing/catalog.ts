@@ -12,6 +12,9 @@ export type Plan = {
   seatLimit: number;
 };
 
+export const SELECTABLE_PLAN_CODES = ["starter"] as const;
+export type SelectablePlanCode = (typeof SELECTABLE_PLAN_CODES)[number];
+
 export const PLANS: Plan[] = [
   { code: "starter", name: "Starter", amountCents: 19900, seatLimit: 15 },
   { code: "growth", name: "Growth", amountCents: 49900, seatLimit: 50 },
@@ -29,6 +32,10 @@ export type PlanQuote = Plan & {
 
 export function isPlanCode(value: string): value is PlanCode {
   return PLANS.some((plan) => plan.code === value);
+}
+
+export function isSelectablePlanCode(value: string): value is SelectablePlanCode {
+  return SELECTABLE_PLAN_CODES.some((code) => code === value);
 }
 
 export function formatZarCents(cents: number): string {
@@ -69,6 +76,8 @@ export function publicPlans() {
       seatLimit: quote.seatLimit,
       currency: CURRENCY,
       vatNote: VAT_NOTE,
+      comingSoon: !isSelectablePlanCode(quote.code),
+      selectable: isSelectablePlanCode(quote.code),
     };
   });
 }

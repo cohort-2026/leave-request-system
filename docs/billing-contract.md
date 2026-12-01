@@ -8,6 +8,8 @@ ZAR catalog, integer cents, 15% VAT at checkout. There is no live payment provid
 | `growth` | Growth | R499.00 (`49900`) | 50 |
 | `business` | Business | R1 199.00 (`119900`) | 200 |
 
+Only `starter` is selectable for new company signups. Growth and Business remain in the public catalog with `comingSoon: true` and `selectable: false`. Signup attempts for any other code return 400.
+
 VAT is 15.00% (`vatRateBp: 1500`). `vatCents = round(amountCents * 1500 / 10000)`. Currency is always `ZAR`.
 
 ## Company signup

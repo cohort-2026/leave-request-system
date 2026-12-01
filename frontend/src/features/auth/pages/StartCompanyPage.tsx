@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Link, useNavigate, useSearchParams } from 'react-router-dom'
+import { Link, useNavigate } from 'react-router-dom'
 import { PageShell } from '../../../app/layouts/PageShell'
 import { Alert, Button, TextField } from '../../../shared/components'
 import { paths } from '../../../shared/constants/paths'
@@ -16,24 +16,14 @@ import {
 import { PLANS, VAT_NOTE, type Plan } from '../../marketing/plans'
 import { startCompanyCheckout, storeSignupCheckout } from '../api'
 
-function planFromQuery(value: string | null): Plan['id'] {
-  if (value === 'growth' || value === 'business' || value === 'starter') {
-    return value
-  }
-  return 'starter'
-}
-
 export function StartCompanyPage() {
   const navigate = useNavigate()
-  const [searchParams] = useSearchParams()
   const [companyName, setCompanyName] = useState('')
   const [displayName, setDisplayName] = useState('')
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [confirmPassword, setConfirmPassword] = useState('')
-  const [planCode, setPlanCode] = useState<Plan['id']>(() =>
-    planFromQuery(searchParams.get('plan')),
-  )
+  const [planCode, setPlanCode] = useState<Plan['id']>('starter')
   const [slogan, setSlogan] = useState('')
   const [primary, setPrimary] = useState(DEFAULT_BRAND_PRIMARY)
   const [accent, setAccent] = useState(DEFAULT_BRAND_ACCENT)
@@ -227,14 +217,20 @@ export function StartCompanyPage() {
                   name="planCode"
                   value={plan.id}
                   checked={planCode === plan.id}
-                  onChange={() => setPlanCode(plan.id)}
-                  disabled={submitting}
+                  onChange={() => {
+                    if (plan.id === 'starter') setPlanCode('starter')
+                  }}
+                  disabled={submitting || plan.comingSoon}
                 />
                 <span>
                   <strong>
                     {plan.name} · {plan.priceLabel}
                   </strong>
-                  <small>Up to {plan.seatLimit} people, billed monthly</small>
+                  <small>
+                    {plan.comingSoon
+                      ? 'Coming soon'
+                      : `Up to ${plan.seatLimit} people, billed monthly`}
+                  </small>
                 </span>
               </label>
             ))}

@@ -1,4 +1,5 @@
 import { Link } from 'react-router-dom'
+import { Badge } from '../../../components/ui/badge'
 import { Button } from '../../../components/ui/button'
 import { paths } from '../../../shared/constants/paths'
 import { PLANS, VAT_NOTE } from '../plans'
@@ -20,7 +21,12 @@ export function PricingPage() {
             key={plan.id}
             className="flex flex-col rounded-xl border border-stone-200 bg-white p-6"
           >
-            <h2 className="text-sm font-medium text-stone-500">{plan.name}</h2>
+            <div className="flex items-center justify-between gap-2">
+              <h2 className="text-sm font-medium text-stone-500">{plan.name}</h2>
+              {plan.comingSoon ? (
+                <Badge variant="secondary">Coming soon</Badge>
+              ) : null}
+            </div>
             <p className="mt-3 text-4xl font-semibold tracking-tight text-stone-900">
               {plan.priceLabel}
               <span className="ml-1 text-sm font-normal text-stone-500">
@@ -30,11 +36,17 @@ export function PricingPage() {
             <p className="mt-3 mb-8 text-sm text-stone-600">
               Up to {plan.seatLimit} people
             </p>
-            <Button asChild className="mt-auto h-10">
-              <Link to={`${paths.startCompany}?plan=${plan.id}`}>
-                Start your company
-              </Link>
-            </Button>
+            {plan.comingSoon ? (
+              <Button className="mt-auto h-10" disabled>
+                Coming soon
+              </Button>
+            ) : (
+              <Button asChild className="mt-auto h-10">
+                <Link to={`${paths.startCompany}?plan=${plan.id}`}>
+                  Start your company
+                </Link>
+              </Button>
+            )}
           </article>
         ))}
       </div>

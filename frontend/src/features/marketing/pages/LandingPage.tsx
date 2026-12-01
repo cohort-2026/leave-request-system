@@ -1,4 +1,5 @@
 import { Link } from 'react-router-dom'
+import { Badge } from '../../../components/ui/badge'
 import { Button } from '../../../components/ui/button'
 import { paths } from '../../../shared/constants/paths'
 import { PLANS, VAT_NOTE } from '../plans'
@@ -26,7 +27,7 @@ const steps = [
   {
     n: '1',
     title: 'Start the company',
-    body: 'Name the workspace, pick a monthly plan, and pay the first month. You become the company admin.',
+    body: 'Name the workspace, choose the Starter plan, and pay the first month. You become the company admin.',
   },
   {
     n: '2',
@@ -117,10 +118,9 @@ export function LandingPage() {
           </p>
           <p className="text-sm leading-6 text-stone-600">
             <span className="block font-semibold text-stone-900">
-              Plans from R199 / month
+              Starter plan from R199 / month
             </span>
-            Starter, Growth, and Business. Seat limits are the people in the
-            company.
+            Starter is available now. Growth and Business are coming soon.
           </p>
         </div>
       </section>
@@ -190,7 +190,12 @@ export function LandingPage() {
               key={plan.id}
               className="flex flex-col rounded-xl border border-stone-200 bg-white p-5"
             >
-              <h3 className="text-sm font-medium text-stone-500">{plan.name}</h3>
+              <div className="flex items-center justify-between gap-2">
+                <h3 className="text-sm font-medium text-stone-500">{plan.name}</h3>
+                {plan.comingSoon ? (
+                  <Badge variant="secondary">Coming soon</Badge>
+                ) : null}
+              </div>
               <p className="mt-2 text-3xl font-semibold tracking-tight text-stone-900">
                 {plan.priceLabel}
                 <span className="ml-1 text-sm font-normal text-stone-500">
@@ -200,11 +205,17 @@ export function LandingPage() {
               <p className="mt-2 mb-6 text-sm text-stone-600">
                 Up to {plan.seatLimit} people
               </p>
-              <Button asChild className="mt-auto h-10">
-                <Link to={`${paths.startCompany}?plan=${plan.id}`}>
-                  Start your company
-                </Link>
-              </Button>
+              {plan.comingSoon ? (
+                <Button className="mt-auto h-10" disabled>
+                  Coming soon
+                </Button>
+              ) : (
+                <Button asChild className="mt-auto h-10">
+                  <Link to={`${paths.startCompany}?plan=${plan.id}`}>
+                    Start your company
+                  </Link>
+                </Button>
+              )}
             </article>
           ))}
         </div>

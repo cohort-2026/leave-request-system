@@ -871,7 +871,12 @@ companiesRouter.post("/signup", async (req, res) => {
       },
     });
     if (created === "bad_plan") {
-      res.status(400).json({ error: "Unknown plan" });
+      res.status(400).json({
+        error:
+          planCode === "starter"
+            ? "Unknown plan"
+            : "Coming soon — choose Starter",
+      });
       return;
     }
     res.status(201).json(created);

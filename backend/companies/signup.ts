@@ -1,5 +1,10 @@
 import { createHash, randomBytes } from "node:crypto";
-import { quotePlan, VAT_RATE_BP, type PlanQuote } from "../billing/catalog.js";
+import {
+  isSelectablePlanCode,
+  quotePlan,
+  VAT_RATE_BP,
+  type PlanQuote,
+} from "../billing/catalog.js";
 import { pool } from "../db.js";
 import { grantDefaultBalances } from "../leave/balances.js";
 import { seedDefaultLeaveTypes } from "../leave/seedTypes.js";
@@ -224,6 +229,9 @@ export async function createSignupCheckout(input: {
   planCode: string;
   branding?: SignupBranding;
 }): Promise<SignupCheckout | "bad_plan"> {
+  if (!isSelectablePlanCode(input.planCode)) {
+    return "bad_plan";
+  }
   const quote = quotePlan(input.planCode);
   if (!quote) {
     return "bad_plan";
@@ -334,7 +342,7 @@ export async function completePaidSignup(
     }
 
     const quote = quotePlan(checkout.plan_code);
-    if (!quote) {
+    if (!quote || !isSelectablePlanCode(checkout.plan_code)) {
       await client.query("ROLLBACK");
       return "invalid";
     }

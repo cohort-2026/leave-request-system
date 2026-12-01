@@ -8,6 +8,7 @@ export type Plan = {
   priceZar: number
   priceLabel: string
   seatLimit: number
+  comingSoon: boolean
 }
 
 export const PLANS: Plan[] = [
@@ -17,6 +18,7 @@ export const PLANS: Plan[] = [
     priceZar: 199,
     priceLabel: 'R199',
     seatLimit: 15,
+    comingSoon: false,
   },
   {
     id: 'growth',
@@ -24,6 +26,7 @@ export const PLANS: Plan[] = [
     priceZar: 499,
     priceLabel: 'R499',
     seatLimit: 50,
+    comingSoon: true,
   },
   {
     id: 'business',
@@ -31,6 +34,7 @@ export const PLANS: Plan[] = [
     priceZar: 1199,
     priceLabel: 'R1 199',
     seatLimit: 200,
+    comingSoon: true,
   },
 ]
 
