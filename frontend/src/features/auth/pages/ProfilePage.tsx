@@ -454,7 +454,9 @@ export function ProfilePage() {
                       max={delegationEndsOn || undefined}
                       value={delegationStartsOn}
                       required
-                      disabled={delegationSaving}
+                      disabled={
+                        delegationSaving || eligibleDelegates.length === 0
+                      }
                       onChange={(event) =>
                         setDelegationStartsOn(event.target.value)
                       }
@@ -466,7 +468,9 @@ export function ProfilePage() {
                       min={delegationStartsOn || undefined}
                       value={delegationEndsOn}
                       required
-                      disabled={delegationSaving}
+                      disabled={
+                        delegationSaving || eligibleDelegates.length === 0
+                      }
                       onChange={(event) =>
                         setDelegationEndsOn(event.target.value)
                       }
