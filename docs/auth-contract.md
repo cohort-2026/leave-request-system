@@ -291,7 +291,7 @@ Body: `{ "issuer", "clientId", "clientSecret?", "emailDomain", "enabled" }`. The
 
 ### `POST /api/auth/sso/start` — anyone
 
-Body: `{ "identifier" }` (company slug such as `acme`, or a work email such as `staff@leave.local`). Local/dev mock only (`NODE_ENV !== "production"`, same gate as mock-pay). SSO users skip password and TOTP; the session cookie is still `lrs_session`.
+Body: `{ "identifier" }` (company slug such as `acme`, or a work email such as `staff@leave.local`). Local mock only when `ALLOW_MOCK_SSO=true` (`NODE_ENV !== "production"`). `ALLOW_MOCK_PAY` does not enable SSO. SSO users skip password and TOTP; the session cookie is still `lrs_session`. The login SSO box is hidden unless `VITE_ALLOW_MOCK_SSO=true`.
 
 - 200 `{ "authorizationUrl" }` pointing at this app’s mock authorize page
 - 400 missing identifier
