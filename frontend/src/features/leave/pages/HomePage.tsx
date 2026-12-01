@@ -1,12 +1,21 @@
 import { useEffect, useState } from 'react'
 import { Link, Navigate } from 'react-router-dom'
 import { CalendarX } from 'lucide-react'
+import { toast } from 'sonner'
 import { PageShell } from '../../../app/layouts/PageShell'
 import { useAuth } from '../../../app/providers/useAuth'
 import { useCompanyBrand } from '../../../app/providers/CompanyBrandProvider'
-import { Alert } from '../../../components/ui/alert'
+import { Alert, AlertDescription } from '../../../components/ui/alert'
+import { Avatar, AvatarFallback } from '../../../components/ui/avatar'
+import { Badge } from '../../../components/ui/badge'
 import { Button } from '../../../components/ui/button'
-import { Card, CardContent } from '../../../components/ui/card'
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from '../../../components/ui/card'
 import {
   Empty,
   EmptyDescription,
@@ -14,11 +23,28 @@ import {
   EmptyMedia,
   EmptyTitle,
 } from '../../../components/ui/empty'
+import {
+  Item,
+  ItemActions,
+  ItemContent,
+  ItemDescription,
+  ItemGroup,
+  ItemMedia,
+  ItemTitle,
+} from '../../../components/ui/item'
 import { Progress } from '../../../components/ui/progress'
 import { Skeleton } from '../../../components/ui/skeleton'
+import { StatusBadge } from '../../../shared/components/StatusBadge'
 import { paths } from '../../../shared/constants/paths'
 import { ApiError } from '../../../services/api'
+import { approveTeamRequest } from '../../leave/leaveApi'
 import { getLeaveBalances, type LeaveBalance } from '../balancesApi'
+import {
+  fetchHomeBriefing,
+  type HomeAwayPerson,
+  type HomeQueueItem,
+  type HomeSummary,
+} from '../homeApi'
 
 type TypeColour = 'violet' | 'rose' | 'amber' | 'sky' | 'slate' | 'teal'
 
@@ -192,11 +218,67 @@ function BalanceSkeletons() {
   )
 }
 
+function initials(name: string) {
+  return name
+    .split(/\s+/)
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((part) => part[0]?.toUpperCase() ?? '')
+    .join('')
+}
+
+function canQuickApprove(item: HomeQueueItem): boolean {
+  const hasClash = (item.clashCount ?? 0) > 0
+  const hasDocument =
+    Boolean(item.supportingFileName) || Boolean(item.documentRequired)
+  return !hasClash && !hasDocument
+}
+
+function AwayPeopleList({
+  people,
+  emptyText,
+}: {
+  people: HomeAwayPerson[]
+  emptyText: string
+}) {
+  if (people.length === 0) {
+    return <p className="text-sm text-muted-foreground">{emptyText}</p>
+  }
+
+  return (
+    <ItemGroup className="gap-2">
+      {people.map((person) => (
+        <Item key={person.id} variant="outline" size="sm">
+          <ItemMedia>
+            <Avatar className="size-8">
+              <AvatarFallback>{initials(person.displayName)}</AvatarFallback>
+            </Avatar>
+          </ItemMedia>
+          <ItemContent>
+            <ItemTitle>{person.displayName}</ItemTitle>
+            <ItemDescription>
+              {person.leaveType} · {person.startDate} – {person.endDate}
+            </ItemDescription>
+          </ItemContent>
+          {person.departmentName ? (
+            <ItemActions>
+              <Badge variant="secondary">{person.departmentName}</Badge>
+            </ItemActions>
+          ) : null}
+        </Item>
+      ))}
+    </ItemGroup>
+  )
+}
+
 export function HomePage() {
   const { session } = useAuth()
   const { branding } = useCompanyBrand()
 
   const [balances, setBalances] = useState<LeaveBalance[]>([])
+  const [briefing, setBriefing] = useState<HomeSummary | null>(null)
+  const [briefingMissing, setBriefingMissing] = useState(false)
+  const [approvingId, setApprovingId] = useState<string | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
 
@@ -209,9 +291,17 @@ export function HomePage() {
       try {
         setLoading(true)
         setError(null)
-        const data = await getLeaveBalances()
+        const [data, briefingResult] = await Promise.all([
+          getLeaveBalances(),
+          fetchHomeBriefing().catch(() => ({
+            data: null,
+            missingEndpoint: true,
+          })),
+        ])
         if (cancelled) return
         setBalances(data)
+        setBriefing(briefingResult.data)
+        setBriefingMissing(briefingResult.missingEndpoint)
       } catch (loadError: unknown) {
         if (!cancelled) setError(getErrorMessage(loadError))
       } finally {
@@ -225,72 +315,20 @@ export function HomePage() {
     }
   }, [session])
 
-  if (!session) {
-    return <Navigate to={paths.login} replace />
-  }
-
-  if (session.role === 'platform') {
-    return <Navigate to={paths.platform} replace />
-  }
-
-  const firstName = session.displayName.trim().split(/\s+/)[0] || 'there'
-  const company = branding?.name?.trim() || session.companyName?.trim()
-  const slogan = branding?.slogan?.trim()
-
-  return (
-    <PageShell
-      title={`Welcome back, ${firstName}`}
-      action={
-        <Button asChild>
-          <Link to={paths.leaveNew}>Request leave</Link>
-        </Button>
-      }
-    >
-      <div className="grid max-w-2xl gap-1">
-        {slogan ? (
-          <p className="font-medium text-foreground">{slogan}</p>
-        ) : null}
-        <p className="text-muted-foreground">
-          Welcome to the leave request app
-          {company ? ` at ${company}` : ''}. Check your balances below, then
-          request time off when you need it. Available days already keep pending
-          requests aside.
-        </p>
-      </div>
-      {loading ? <BalanceSkeletons /> : null}
-
-      {!loading && error ? (
-        <Alert variant="destructive">{error}</Alert>
-      ) : null}
-
-      {!loading && !error && balances.length === 0 ? (
-        <Empty className="rounded-xl border border-dashed bg-card p-8">
-          <EmptyHeader>
-            <EmptyMedia variant="icon">
-              <CalendarX />
-            </EmptyMedia>
-            <EmptyTitle>No leave balances yet</EmptyTitle>
-            <EmptyDescription>
-              Your balances will appear here once leave types are set up for
-              your company.
-            </EmptyDescription>
-          </EmptyHeader>
-        </Empty>
-      ) : null}
-
-      {!loading && !error && balances.length > 0 ? (
-        <section
-          aria-label="Your leave balances"
-          className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3"
-        >
-          {balances.map((balance) => (
-            <BalanceCard
-              key={balance.leaveTypeId ?? balance.leaveType}
-              balance={balance}
-            />
-          ))}
-        </section>
-      ) : null}
-    </PageShell>
-  )
-}
+  async function handleQuickApprove(itemId: string | number) {
+    const idStr = String(itemId)
+    if (approvingId) return
+    setApprovingId(idStr)
+    try {
+      await approveTeamRequest(idStr)
+      toast.success('Leave request approved')
+      setBriefing((prev) =>
+        prev
+          ? {
+              ...prev,
+              waitingForYou: (prev.waitingForYou ?? []).filter(
+                (row) => String(row.id) !== idStr,
+              ),
+            }
+          : prev,
+      )
