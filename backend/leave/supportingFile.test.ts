@@ -18,6 +18,7 @@ describe("documentIsRequired", () => {
 
   it("requires a document immediately when the threshold is zero", () => {
     assert.equal(documentIsRequired(0, 1), true);
+    assert.equal(documentIsRequired(0, 0), false);
   });
 });
 

@@ -936,7 +936,7 @@ leaveRouter.get(
         ? "No supporting file is required for this type."
         : effectiveDocumentThreshold === 0
           ? "A supporting file is required."
-          : `A supporting file is required after ${effectiveDocumentThreshold} working days.`;
+          : `A supporting file is required after more than ${effectiveDocumentThreshold} working days.`;
 
     const reviewer = await findReviewer(
       companyId,
