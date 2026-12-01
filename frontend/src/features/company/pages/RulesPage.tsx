@@ -290,7 +290,7 @@ export function RulesPage() {
                   />
                   <FieldDescription>
                     0 requires a medical document for sick leave. For example,
-                    2 requires it after 2 working days.
+                    2 requires it after more than 2 working days.
                   </FieldDescription>
                 </Field>
               </CardContent>
