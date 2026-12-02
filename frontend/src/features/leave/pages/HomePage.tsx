@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Link, Navigate } from 'react-router-dom'
-import { CalendarX } from 'lucide-react'
+import { CalendarDays, CalendarX, Check, Clock3, Info } from 'lucide-react'
 import { toast } from 'sonner'
 import { PageShell } from '../../../app/layouts/PageShell'
 import { useAuth } from '../../../app/providers/useAuth'
@@ -17,13 +17,6 @@ import {
   CardTitle,
 } from '../../../components/ui/card'
 import {
-  Empty,
-  EmptyDescription,
-  EmptyHeader,
-  EmptyMedia,
-  EmptyTitle,
-} from '../../../components/ui/empty'
-import {
   Item,
   ItemActions,
   ItemContent,
@@ -34,22 +27,22 @@ import {
 } from '../../../components/ui/item'
 import { Progress } from '../../../components/ui/progress'
 import { Skeleton } from '../../../components/ui/skeleton'
-import { StatusBadge } from '../../../shared/components/StatusBadge'
-import { paths } from '../../../shared/constants/paths'
 import { ApiError } from '../../../services/api'
-import { approveTeamRequest } from '../../leave/leaveApi'
+import { paths, teamReviewPath } from '../../../shared/constants/paths'
+import { StatusBadge } from '../../../shared/components/StatusBadge'
+import { approveTeamRequest } from '../leaveApi'
 import { getLeaveBalances, type LeaveBalance } from '../balancesApi'
 import {
   fetchHomeBriefing,
   type HomeAwayPerson,
+  type HomeHoliday,
   type HomeQueueItem,
+  type HomeRecentRequest,
   type HomeSummary,
 } from '../homeApi'
 
 type TypeColour = 'violet' | 'rose' | 'amber' | 'sky' | 'slate' | 'teal'
 
-// Full class names are written out so Tailwind can see them. The "!" beats the
-// default card and progress colours, because `cn` does not merge conflicts.
 const colourStyles: Record<
   TypeColour,
   { card: string; square: string; figure: string; track: string; bar: string }
@@ -113,10 +106,39 @@ function formatDays(days: number) {
   return String(Number(days.toFixed(2)))
 }
 
-function getErrorMessage(error: unknown) {
-  return error instanceof ApiError
-    ? error.message
-    : 'Could not load your leave balances.'
+function getErrorMessage(error: unknown, fallback: string) {
+  return error instanceof ApiError ? error.message : fallback
+}
+
+function formatDate(value: string) {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value)
+  if (!match) return value
+  const date = new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3]))
+  return date.toLocaleDateString(undefined, {
+    day: 'numeric',
+    month: 'short',
+    year: 'numeric',
+  })
+}
+
+function dateRange(startDate: string, endDate: string) {
+  return `${formatDate(startDate)} – ${formatDate(endDate)}`
+}
+
+function initials(name: string) {
+  return name
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((part) => part[0]?.toUpperCase() ?? '')
+    .join('')
+}
+
+function canQuickApprove(item: HomeQueueItem): boolean {
+  const hasDocument =
+    Boolean(item.supportingFileName) || Boolean(item.documentRequired)
+  return item.clashCount === 0 && !hasDocument
 }
 
 function Stat({ label, value }: { label: string; value: string }) {
@@ -131,9 +153,8 @@ function Stat({ label, value }: { label: string; value: string }) {
 function BalanceCard({ balance }: { balance: LeaveBalance }) {
   const styles = colourStyles[colourFor(balance.leaveType)]
   const unlimited = !balance.hasBalance
-  const pending = balance.pending
   const showProgress = !unlimited && balance.entitled > 0
-  const committed = balance.taken + pending
+  const committed = balance.taken + balance.pending
   const progress = showProgress
     ? (committed / balance.entitled) * 100
     : 0
@@ -153,7 +174,6 @@ function BalanceCard({ balance }: { balance: LeaveBalance }) {
             {balance.leaveType}
           </h2>
         </div>
-
         <div className="grid gap-0.5">
           <p
             className={`text-4xl leading-none font-semibold tracking-tight ${styles.figure}`}
@@ -164,7 +184,6 @@ function BalanceCard({ balance }: { balance: LeaveBalance }) {
             {unlimited ? 'Available' : 'Days available'}
           </p>
         </div>
-
         {showProgress ? (
           <Progress
             value={progress}
@@ -172,7 +191,6 @@ function BalanceCard({ balance }: { balance: LeaveBalance }) {
             className={`h-1.5 ${styles.track} ${styles.bar}`}
           />
         ) : null}
-
         <dl
           className={`grid gap-3 ${unlimited ? 'grid-cols-2' : 'grid-cols-3'}`}
         >
@@ -180,7 +198,7 @@ function BalanceCard({ balance }: { balance: LeaveBalance }) {
             <Stat label="Entitled" value={formatDays(balance.entitled)} />
           )}
           <Stat label="Taken" value={formatDays(balance.taken)} />
-          <Stat label="Pending" value={formatDays(pending)} />
+          <Stat label="Pending" value={formatDays(balance.pending)} />
         </dl>
       </CardContent>
     </Card>
@@ -196,13 +214,9 @@ function BalanceSkeletons() {
       <span className="sr-only" role="status">
         Loading your leave balances
       </span>
-      {[0, 1, 2, 3].map((index) => (
-        <Card
-          key={index}
-          aria-hidden="true"
-          className="shadow-sm [--card-spacing:--spacing(5)]"
-        >
-          <CardContent className="grid gap-4">
+      {[0, 1, 2].map((index) => (
+        <Card key={index} aria-hidden="true">
+          <CardContent className="grid gap-4 pt-4">
             <Skeleton className="h-4 w-24" />
             <Skeleton className="h-9 w-20" />
             <Skeleton className="h-1.5 w-full" />
@@ -218,37 +232,26 @@ function BalanceSkeletons() {
   )
 }
 
-function initials(name: string) {
-  return name
-    .split(/\s+/)
-    .filter(Boolean)
-    .slice(0, 2)
-    .map((part) => part[0]?.toUpperCase() ?? '')
-    .join('')
-}
-
-function canQuickApprove(item: HomeQueueItem): boolean {
-  const hasClash = (item.clashCount ?? 0) > 0
-  const hasDocument =
-    Boolean(item.supportingFileName) || Boolean(item.documentRequired)
-  return !hasClash && !hasDocument
+function EmptyMessage({ children }: { children: string }) {
+  return <p className="text-sm text-muted-foreground">{children}</p>
 }
 
 function AwayPeopleList({
   people,
+  unavailableText,
   emptyText,
 }: {
-  people: HomeAwayPerson[]
+  people: HomeAwayPerson[] | undefined
+  unavailableText: string
   emptyText: string
 }) {
-  if (people.length === 0) {
-    return <p className="text-sm text-muted-foreground">{emptyText}</p>
-  }
+  if (people === undefined) return <EmptyMessage>{unavailableText}</EmptyMessage>
+  if (people.length === 0) return <EmptyMessage>{emptyText}</EmptyMessage>
 
   return (
-    <ItemGroup className="gap-2">
+    <ItemGroup>
       {people.map((person) => (
-        <Item key={person.id} variant="outline" size="sm">
+        <Item key={person.id} variant="outline" className="flex-nowrap">
           <ItemMedia>
             <Avatar className="size-8">
               <AvatarFallback>{initials(person.displayName)}</AvatarFallback>
@@ -257,7 +260,7 @@ function AwayPeopleList({
           <ItemContent>
             <ItemTitle>{person.displayName}</ItemTitle>
             <ItemDescription>
-              {person.leaveType} · {person.startDate} – {person.endDate}
+              {person.leaveType} · {dateRange(person.startDate, person.endDate)}
             </ItemDescription>
           </ItemContent>
           {person.departmentName ? (
@@ -271,10 +274,363 @@ function AwayPeopleList({
   )
 }
 
+function UpcomingList({
+  requests,
+}: {
+  requests: HomeRecentRequest[] | undefined
+}) {
+  if (requests === undefined) {
+    return <EmptyMessage>Upcoming leave details are not available yet.</EmptyMessage>
+  }
+  if (requests.length === 0) {
+    return <EmptyMessage>You have no upcoming leave requests.</EmptyMessage>
+  }
+
+  return (
+    <ItemGroup>
+      {requests.map((request) => (
+        <Item key={request.id} variant="outline" className="flex-nowrap">
+          <ItemMedia>
+            <CalendarDays className="size-4 text-muted-foreground" />
+          </ItemMedia>
+          <ItemContent>
+            <ItemTitle>{request.leaveType}</ItemTitle>
+            <ItemDescription>
+              {dateRange(request.startDate, request.endDate)}
+            </ItemDescription>
+          </ItemContent>
+          <ItemActions>
+            <StatusBadge status={request.status} />
+          </ItemActions>
+        </Item>
+      ))}
+    </ItemGroup>
+  )
+}
+
+function HolidayList({ holidays }: { holidays: HomeHoliday[] | undefined }) {
+  if (holidays === undefined) {
+    return <EmptyMessage>Holiday dates are not available yet.</EmptyMessage>
+  }
+  if (holidays.length === 0) {
+    return <EmptyMessage>No upcoming holidays are listed.</EmptyMessage>
+  }
+
+  return (
+    <ItemGroup>
+      {holidays.map((holiday, index) => (
+        <Item key={holiday.id ?? `${holiday.date}-${index}`} variant="muted">
+          <ItemMedia>
+            <CalendarDays className="size-4 text-muted-foreground" />
+          </ItemMedia>
+          <ItemContent>
+            <ItemTitle>{holiday.name}</ItemTitle>
+            <ItemDescription>{formatDate(holiday.date)}</ItemDescription>
+          </ItemContent>
+        </Item>
+      ))}
+    </ItemGroup>
+  )
+}
+
+function QuickApproveQueue({
+  requests,
+  approvingId,
+  onApprove,
+}: {
+  requests: HomeQueueItem[] | undefined
+  approvingId: string | null
+  onApprove: (id: string | number) => void
+}) {
+  if (requests === undefined) {
+    return <EmptyMessage>Approval details are not available yet.</EmptyMessage>
+  }
+  if (requests.length === 0) {
+    return <EmptyMessage>There are no requests waiting for you.</EmptyMessage>
+  }
+
+  return (
+    <ItemGroup>
+      {requests.map((request) => {
+        const requestId = String(request.id)
+        const quickApprove = canQuickApprove(request)
+
+        return (
+          <Item
+            key={requestId}
+            variant="outline"
+            className="items-start sm:flex-nowrap"
+          >
+            <ItemMedia>
+              <Avatar className="size-9">
+                <AvatarFallback>{initials(request.employeeName)}</AvatarFallback>
+              </Avatar>
+            </ItemMedia>
+            <ItemContent>
+              <ItemTitle>{request.employeeName}</ItemTitle>
+              <ItemDescription>
+                {request.leaveType} · {dateRange(request.startDate, request.endDate)}
+              </ItemDescription>
+              <div className="mt-1 flex flex-wrap gap-2">
+                <Badge variant="outline">
+                  {request.workingDays}{' '}
+                  {request.workingDays === 1 ? 'working day' : 'working days'}
+                </Badge>
+                {request.clashCount == null ? (
+                  <Badge variant="secondary">Clash check unavailable</Badge>
+                ) : request.clashCount > 0 ? (
+                  <Badge variant="destructive">
+                    {request.clashCount}{' '}
+                    {request.clashCount === 1 ? 'clash' : 'clashes'}
+                  </Badge>
+                ) : (
+                  <Badge variant="secondary">No clashes</Badge>
+                )}
+                {request.documentRequired ? (
+                  <Badge variant="destructive">Document required</Badge>
+                ) : request.supportingFileName ? (
+                  <Badge variant="outline">Document attached</Badge>
+                ) : (
+                  <Badge variant="secondary">No document</Badge>
+                )}
+              </div>
+            </ItemContent>
+            <ItemActions className="ml-auto w-full justify-end sm:w-auto">
+              {quickApprove ? (
+                <Button
+                  type="button"
+                  disabled={approvingId !== null}
+                  onClick={() => onApprove(request.id)}
+                >
+                  {approvingId === requestId ? (
+                    <>
+                      <Clock3 aria-hidden="true" />
+                      Approving…
+                    </>
+                  ) : (
+                    <>
+                      <Check aria-hidden="true" />
+                      Quick approve
+                    </>
+                  )}
+                </Button>
+              ) : (
+                <Button asChild variant="outline">
+                  <Link to={teamReviewPath(requestId)}>Review details</Link>
+                </Button>
+              )}
+            </ItemActions>
+          </Item>
+        )
+      })}
+    </ItemGroup>
+  )
+}
+
+function StaffBriefing({ briefing }: { briefing: HomeSummary }) {
+  return (
+    <div className="grid gap-4 lg:grid-cols-[minmax(0,1.3fr)_minmax(18rem,0.7fr)]">
+      <Card>
+        <CardHeader>
+          <CardTitle>Coming up</CardTitle>
+          <CardDescription>Your upcoming leave</CardDescription>
+        </CardHeader>
+        <CardContent>
+          <UpcomingList requests={briefing.comingUp} />
+        </CardContent>
+      </Card>
+      <div className="grid content-start gap-4">
+        <Card>
+          <CardHeader>
+            <CardTitle>Who’s away this week</CardTitle>
+          </CardHeader>
+          <CardContent>
+            <AwayPeopleList
+              people={briefing.awayThisWeek}
+              unavailableText="Team leave details are not available yet."
+              emptyText="No one else is listed as away this week."
+            />
+          </CardContent>
+        </Card>
+        <Card>
+          <CardHeader>
+            <CardTitle>Holidays</CardTitle>
+          </CardHeader>
+          <CardContent>
+            <HolidayList holidays={briefing.holidays} />
+          </CardContent>
+        </Card>
+        <Card>
+          <CardHeader>
+            <CardTitle>Good to know</CardTitle>
+          </CardHeader>
+          <CardContent>
+            {briefing.goodToKnow === undefined ? (
+              <EmptyMessage>Helpful leave information is not available yet.</EmptyMessage>
+            ) : briefing.goodToKnow.length === 0 ? (
+              <EmptyMessage>There are no updates to share.</EmptyMessage>
+            ) : (
+              <ItemGroup>
+                {briefing.goodToKnow.map((note, index) => (
+                  <Item key={`${note}-${index}`} variant="muted">
+                    <ItemMedia>
+                      <Info className="size-4 text-muted-foreground" />
+                    </ItemMedia>
+                    <ItemContent>
+                      <ItemDescription>{note}</ItemDescription>
+                    </ItemContent>
+                  </Item>
+                ))}
+              </ItemGroup>
+            )}
+          </CardContent>
+        </Card>
+      </div>
+    </div>
+  )
+}
+
+function ManagerBriefing({
+  briefing,
+  approvingId,
+  onApprove,
+}: {
+  briefing: HomeSummary
+  approvingId: string | null
+  onApprove: (id: string | number) => void
+}) {
+  return (
+    <div className="grid gap-4 lg:grid-cols-[minmax(0,1.3fr)_minmax(18rem,0.7fr)]">
+      <Card>
+        <CardHeader>
+          <CardTitle>Waiting for you</CardTitle>
+          <CardDescription>
+            Quick approve is available only when checks are clear and no
+            document is required or attached.
+          </CardDescription>
+        </CardHeader>
+        <CardContent>
+          <QuickApproveQueue
+            requests={briefing.waitingForYou}
+            approvingId={approvingId}
+            onApprove={onApprove}
+          />
+        </CardContent>
+      </Card>
+      <div className="grid content-start gap-4">
+        <Card>
+          <CardHeader>
+            <CardTitle>Away today</CardTitle>
+          </CardHeader>
+          <CardContent>
+            <AwayPeopleList
+              people={briefing.awayToday}
+              unavailableText="Team availability for today is not available yet."
+              emptyText="No one is listed as away today."
+            />
+          </CardContent>
+        </Card>
+        <Card>
+          <CardHeader>
+            <CardTitle>Away this week</CardTitle>
+          </CardHeader>
+          <CardContent>
+            <AwayPeopleList
+              people={briefing.awayThisWeek}
+              unavailableText="Team availability this week is not available yet."
+              emptyText="No one is listed as away this week."
+            />
+          </CardContent>
+        </Card>
+      </div>
+    </div>
+  )
+}
+
+function LiabilityCard({ briefing }: { briefing: HomeSummary }) {
+  const liability = briefing.liability
+  if (!liability) {
+    return (
+      <Card>
+        <CardHeader>
+          <CardTitle>Leave liability</CardTitle>
+          <CardDescription>Company-wide leave balance summary</CardDescription>
+        </CardHeader>
+        <CardContent>
+          <EmptyMessage>Liability details are not available yet.</EmptyMessage>
+        </CardContent>
+      </Card>
+    )
+  }
+
+  const remaining = liability.totalDaysRemaining
+  const used = liability.totalDaysUsed
+  const total = used == null ? null : remaining + used
+  const progress =
+    used != null && total != null && total > 0 ? (used / total) * 100 : 0
+
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>Leave liability</CardTitle>
+        <CardDescription>Company-wide leave balance summary</CardDescription>
+      </CardHeader>
+      <CardContent className="grid gap-4">
+        <div>
+          <p className="text-4xl font-semibold tracking-tight text-foreground">
+            {formatDays(remaining)}
+          </p>
+          <p className="text-sm text-muted-foreground">
+            days remaining across the company
+          </p>
+        </div>
+        {used == null ? null : (
+          <Progress
+            value={progress}
+            aria-label="Company leave days used"
+            className="h-1.5"
+          />
+        )}
+        <dl className="grid grid-cols-2 gap-3">
+          {used == null ? null : (
+            <Stat label="Days used" value={formatDays(used)} />
+          )}
+          {liability.employeeCount == null ? null : (
+            <Stat
+              label="Employees"
+              value={String(liability.employeeCount)}
+            />
+          )}
+        </dl>
+      </CardContent>
+    </Card>
+  )
+}
+
+function HrBriefing({ briefing }: { briefing: HomeSummary }) {
+  return (
+    <div className="grid gap-4 lg:grid-cols-[minmax(0,1.2fr)_minmax(18rem,0.8fr)]">
+      <Card>
+        <CardHeader>
+          <CardTitle>Company-wide today</CardTitle>
+          <CardDescription>People away across the company</CardDescription>
+        </CardHeader>
+        <CardContent>
+          <AwayPeopleList
+            people={briefing.companyAwayToday}
+            unavailableText="Company-wide availability is not available yet."
+            emptyText="No one is listed as away today."
+          />
+        </CardContent>
+      </Card>
+      <LiabilityCard briefing={briefing} />
+    </div>
+  )
+}
+
 export function HomePage() {
   const { session } = useAuth()
   const { branding } = useCompanyBrand()
-
   const [balances, setBalances] = useState<LeaveBalance[]>([])
   const [briefing, setBriefing] = useState<HomeSummary | null>(null)
   const [briefingMissing, setBriefingMissing] = useState(false)
@@ -283,52 +639,153 @@ export function HomePage() {
   const [error, setError] = useState<string | null>(null)
 
   useEffect(() => {
-    if (!session || session.role === 'platform') {
-      return
-    }
+    if (!session || session.role === 'platform') return
     let cancelled = false
+
     async function load() {
       try {
         setLoading(true)
         setError(null)
-        const [data, briefingResult] = await Promise.all([
+        const [balanceData, briefingResult] = await Promise.all([
           getLeaveBalances(),
-          fetchHomeBriefing().catch(() => ({
-            data: null,
-            missingEndpoint: true,
-          })),
+          fetchHomeBriefing(),
         ])
         if (cancelled) return
-        setBalances(data)
+        setBalances(balanceData)
         setBriefing(briefingResult.data)
         setBriefingMissing(briefingResult.missingEndpoint)
       } catch (loadError: unknown) {
-        if (!cancelled) setError(getErrorMessage(loadError))
+        if (!cancelled) {
+          setError(
+            getErrorMessage(loadError, 'Could not load your home briefing.'),
+          )
+        }
       } finally {
         if (!cancelled) setLoading(false)
       }
     }
-    load()
 
+    void load()
     return () => {
       cancelled = true
     }
   }, [session])
 
   async function handleQuickApprove(itemId: string | number) {
-    const idStr = String(itemId)
+    const id = String(itemId)
     if (approvingId) return
-    setApprovingId(idStr)
+    setApprovingId(id)
     try {
-      await approveTeamRequest(idStr)
+      await approveTeamRequest(id)
       toast.success('Leave request approved')
-      setBriefing((prev) =>
-        prev
+      setBriefing((current) =>
+        current
           ? {
-              ...prev,
-              waitingForYou: (prev.waitingForYou ?? []).filter(
-                (row) => String(row.id) !== idStr,
+              ...current,
+              waitingForYou: (current.waitingForYou ?? []).filter(
+                (request) => String(request.id) !== id,
               ),
             }
-          : prev,
+          : current,
       )
+      window.dispatchEvent(new Event('team-queue-updated'))
+    } catch (approveError: unknown) {
+      toast.error(
+        getErrorMessage(approveError, 'Could not approve this request.'),
+      )
+    } finally {
+      setApprovingId(null)
+    }
+  }
+
+  if (!session || session.role === 'platform') {
+    return <Navigate to={session?.role === 'platform' ? paths.platform : paths.login} replace />
+  }
+
+  const isStaff = session.role === 'staff'
+  const isManager = session.role === 'manager'
+  const title = isStaff
+    ? 'Your leave'
+    : isManager
+      ? 'Team briefing'
+      : 'Company briefing'
+  const eyebrow = branding?.name ?? session.companyName ?? undefined
+
+  return (
+    <PageShell
+      title={title}
+      eyebrow={eyebrow}
+      action={
+        isStaff ? (
+          <Button asChild>
+            <Link to={paths.leaveNew}>Request leave</Link>
+          </Button>
+        ) : undefined
+      }
+    >
+      {error ? (
+        <Alert variant="destructive">
+          <CalendarX aria-hidden="true" />
+          <AlertDescription>{error}</AlertDescription>
+        </Alert>
+      ) : null}
+      {briefingMissing ? (
+        <Alert>
+          <AlertDescription>
+            The home briefing is unavailable. Showing your leave balance cards
+            only.
+          </AlertDescription>
+        </Alert>
+      ) : null}
+
+      {!briefingMissing && briefing && !loading ? (
+        isStaff ? (
+          <StaffBriefing briefing={briefing} />
+        ) : isManager ? (
+          <ManagerBriefing
+            briefing={briefing}
+            approvingId={approvingId}
+            onApprove={(id) => void handleQuickApprove(id)}
+          />
+        ) : (
+          <HrBriefing briefing={briefing} />
+        )
+      ) : null}
+
+      <section aria-labelledby="balance-heading" className="grid gap-4">
+        <div className="flex flex-wrap items-end justify-between gap-2">
+          <div>
+            <h2 id="balance-heading" className="text-lg font-semibold">
+              Your leave balances
+            </h2>
+            <p className="text-sm text-muted-foreground">
+              Leave available to you
+            </p>
+          </div>
+          <Link
+            to={paths.leave}
+            className="text-sm font-medium text-primary underline-offset-4 hover:underline"
+          >
+            View leave requests
+          </Link>
+        </div>
+        {loading ? (
+          <BalanceSkeletons />
+        ) : balances.length > 0 ? (
+          <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+            {balances.map((balance) => (
+              <BalanceCard
+                key={`${balance.leaveTypeId ?? 'type'}-${balance.leaveType}`}
+                balance={balance}
+              />
+            ))}
+          </div>
+        ) : error ? null : (
+          <p className="text-sm text-muted-foreground">
+            No leave balances are available.
+          </p>
+        )}
+      </section>
+    </PageShell>
+  )
+}
