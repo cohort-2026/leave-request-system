@@ -95,6 +95,7 @@ export const router = createBrowserRouter([
               {
                 element: <RequireRole allow={['manager', 'company_admin']} />,
                 children: [
+                  { path: paths.adminUsers, element: <UsersPage /> },
                   { path: paths.teamQueue, element: <TeamQueuePage /> },
                   { path: paths.teamReview, element: <TeamReviewPage /> },
                 ],
@@ -102,7 +103,6 @@ export const router = createBrowserRouter([
               {
                 element: <RequireRole allow={['company_admin']} />,
                 children: [
-                  { path: paths.adminUsers, element: <UsersPage /> },
                   { path: paths.adminUser, element: <UserDetailPage /> },
                   { path: paths.adminApprovals, element: <ApprovalsPage /> },
                   { path: paths.adminRules, element: <RulesPage /> },

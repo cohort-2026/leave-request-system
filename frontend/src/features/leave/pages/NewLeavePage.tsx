@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useState, type FormEvent } from 'react'
-import { Link, useNavigate, useParams } from 'react-router-dom'
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { toast } from 'sonner'
 import { PageShell } from '../../../app/layouts/PageShell'
+import { useAuth } from '../../../app/providers/useAuth'
 import { Avatar, AvatarFallback } from '../../../components/ui/avatar'
 import { Button } from '../../../components/ui/button'
 import { Calendar } from '../../../components/ui/calendar'
@@ -33,12 +34,14 @@ import {
 } from '../../../shared/constants/paths'
 import { getLeaveBalances, type LeaveBalance } from '../balancesApi'
 import {
+  fetchEligibleLeaveEmployees,
   getLeaveTypes,
   fetchMyLeaveRequest,
   previewLeave,
   submitLeaveRequest,
   updateLeaveRequest,
   type DayPart,
+  type EligibleLeaveEmployee,
   type LeavePreviewResponse,
   type LeaveType,
   type MyLeaveRequest,
@@ -155,6 +158,22 @@ type PreviewState = {
 export function NewLeavePage({ editMode = false }: { editMode?: boolean }) {
   const navigate = useNavigate()
   const { id } = useParams()
+  const [searchParams] = useSearchParams()
+  const { session } = useAuth()
+  const requestedEmployeeId = searchParams.get('for')
+  const parsedRequestedEmployeeId =
+    requestedEmployeeId && /^\d+$/.test(requestedEmployeeId)
+      ? Number(requestedEmployeeId)
+      : null
+  const canBookForOthers =
+    session?.role === 'manager' || session?.role === 'company_admin'
+  const [employeeUserId, setEmployeeUserId] = useState<number | null>(
+    () => parsedRequestedEmployeeId ?? session?.id ?? null,
+  )
+  const [eligibleEmployeesResult, setEligibleEmployeesResult] = useState<{
+    employees: EligibleLeaveEmployee[]
+    error: string | null
+  } | null>(null)
   const [selectedTypeId, setSelectedTypeId] = useState('')
   const [start, setStart] = useState('')
   const [end, setEnd] = useState('')
@@ -169,9 +188,11 @@ export function NewLeavePage({ editMode = false }: { editMode?: boolean }) {
   const [leaveTypes, setLeaveTypes] = useState<LeaveType[]>([])
   const [loadingTypes, setLoadingTypes] = useState(true)
   const [typesError, setTypesError] = useState<string | null>(null)
-  const [balances, setBalances] = useState<LeaveBalance[]>([])
-  const [balancesError, setBalancesError] = useState<string | null>(null)
-  const [loadingBalances, setLoadingBalances] = useState(true)
+  const [balanceResult, setBalanceResult] = useState<{
+    employeeId: number
+    balances: LeaveBalance[]
+    error: string | null
+  } | null>(null)
   const [preview, setPreview] = useState<PreviewState | null>(null)
   const [submitError, setSubmitError] = useState<string | null>(null)
   const [submitFieldErrors, setSubmitFieldErrors] = useState<
@@ -179,6 +200,32 @@ export function NewLeavePage({ editMode = false }: { editMode?: boolean }) {
   >({})
   const [submitting, setSubmitting] = useState(false)
   const [uploadLater, setUploadLater] = useState(false)
+
+  useEffect(() => {
+    if (!canBookForOthers) return
+
+    let active = true
+    fetchEligibleLeaveEmployees()
+      .then((employees) => {
+        if (active) {
+          setEligibleEmployeesResult({ employees, error: null })
+        }
+      })
+      .catch((error: unknown) => {
+        if (active) {
+          setEligibleEmployeesResult({
+            employees: [],
+            error: getErrorMessage(
+              error,
+              'Could not load eligible team members.',
+            ),
+          })
+        }
+      })
+    return () => {
+      active = false
+    }
+  }, [canBookForOthers])
 
   useEffect(() => {
     if (!editMode || !id) return
@@ -228,24 +275,80 @@ export function NewLeavePage({ editMode = false }: { editMode?: boolean }) {
     }
   }, [])
 
+  const requestEmployeeId = employeeUserId ?? session?.id ?? null
+  const eligibleEmployees = eligibleEmployeesResult?.employees ?? []
+  const eligibleEmployeesError = eligibleEmployeesResult?.error ?? null
+  const eligibleEmployeesLoading =
+    canBookForOthers && eligibleEmployeesResult === null
+  const balances = useMemo(
+    () =>
+      balanceResult?.employeeId === requestEmployeeId
+        ? balanceResult.balances
+        : [],
+    [balanceResult, requestEmployeeId],
+  )
+  const balancesError =
+    balanceResult?.employeeId === requestEmployeeId
+      ? balanceResult.error
+      : null
+  const selectedEmployee =
+    requestEmployeeId === session?.id
+      ? null
+      : eligibleEmployees.find((employee) => employee.id === requestEmployeeId)
+  const employeeSelectionError =
+    requestEmployeeId !== null &&
+    requestEmployeeId !== session?.id &&
+    (!canBookForOthers ||
+      (!eligibleEmployeesLoading &&
+        !eligibleEmployees.some(
+          (employee) => employee.id === requestEmployeeId,
+        )))
+      ? 'You are not allowed to book leave for this team member.'
+      : null
+  const loadingBalances =
+    requestEmployeeId !== null &&
+    !employeeSelectionError &&
+    !eligibleEmployeesLoading &&
+    balanceResult?.employeeId !== requestEmployeeId
+  const selectedEmployeeName =
+    requestEmployeeId === session?.id
+      ? session.displayName
+      : selectedEmployee?.displayName
+
   useEffect(() => {
+    if (!requestEmployeeId) return
+    if (employeeSelectionError || eligibleEmployeesLoading) return
     let cancelled = false
-    getLeaveBalances()
+    getLeaveBalances(
+      requestEmployeeId === session?.id ? undefined : requestEmployeeId,
+    )
       .then((data) => {
-        if (!cancelled) setBalances(data)
-      })
-      .catch((err) => {
         if (!cancelled) {
-          setBalancesError(getErrorMessage(err, 'Could not load balances.'))
+          setBalanceResult({
+            employeeId: requestEmployeeId,
+            balances: data,
+            error: null,
+          })
         }
       })
-      .finally(() => {
-        if (!cancelled) setLoadingBalances(false)
+      .catch((error: unknown) => {
+        if (!cancelled) {
+          setBalanceResult({
+            employeeId: requestEmployeeId,
+            balances: [],
+            error: getErrorMessage(error, 'Could not load balances.'),
+          })
+        }
       })
     return () => {
       cancelled = true
     }
-  }, [])
+  }, [
+    employeeSelectionError,
+    eligibleEmployeesLoading,
+    requestEmployeeId,
+    session?.id,
+  ])
 
   const balancesWithIds = useMemo(
     () => withLeaveTypeIds(balances, leaveTypes),
@@ -259,8 +362,8 @@ export function NewLeavePage({ editMode = false }: { editMode?: boolean }) {
     : null
   const invalidDateRange = Boolean(start && end && end < start)
   const previewKey =
-    selectedTypeId && start && end && !invalidDateRange
-      ? `${selectedTypeId}:${start}:${end}:${startPart}:${endPart}`
+    selectedTypeId && start && end && !invalidDateRange && requestEmployeeId
+      ? `${requestEmployeeId}:${selectedTypeId}:${start}:${end}:${startPart}:${endPart}`
       : null
   const currentPreview =
     previewKey && preview?.key === previewKey ? preview : null
@@ -318,10 +421,12 @@ export function NewLeavePage({ editMode = false }: { editMode?: boolean }) {
     overBalance ||
     missingReason ||
     missingFile ||
-    isBlocked
+    isBlocked ||
+    Boolean(employeeSelectionError) ||
+    eligibleEmployeesLoading
 
   useEffect(() => {
-    if (!previewKey) return
+    if (!previewKey || employeeSelectionError || eligibleEmployeesLoading) return
 
     const controller = new AbortController()
     const timer = window.setTimeout(() => {
@@ -331,6 +436,9 @@ export function NewLeavePage({ editMode = false }: { editMode?: boolean }) {
         end,
         controller.signal,
         { startPart, endPart },
+        requestEmployeeId === session?.id
+          ? undefined
+          : requestEmployeeId ?? undefined,
       )
         .then((result) => {
           if (!controller.signal.aborted) {
@@ -354,7 +462,18 @@ export function NewLeavePage({ editMode = false }: { editMode?: boolean }) {
       window.clearTimeout(timer)
       controller.abort()
     }
-  }, [previewKey, selectedTypeId, start, end, startPart, endPart])
+  }, [
+    eligibleEmployeesLoading,
+    employeeSelectionError,
+    previewKey,
+    requestEmployeeId,
+    selectedTypeId,
+    session?.id,
+    start,
+    end,
+    startPart,
+    endPart,
+  ])
 
   const excludedDates = useMemo(
     () => (currentPreview?.data ? excludedDatesFrom(currentPreview.data) : []),
@@ -400,6 +519,9 @@ export function NewLeavePage({ editMode = false }: { editMode?: boolean }) {
 
     try {
       const input = {
+        ...(requestEmployeeId !== null && requestEmployeeId !== session?.id
+          ? { employeeUserId: requestEmployeeId }
+          : {}),
         leaveTypeId: selectedType.id,
         start,
         end,
@@ -416,7 +538,11 @@ export function NewLeavePage({ editMode = false }: { editMode?: boolean }) {
         navigate(leaveDetailPath(id))
       } else {
         const created = await submitLeaveRequest(input)
-        toast.success('Leave request submitted')
+        toast.success(
+          requestEmployeeId !== session?.id && selectedEmployeeName
+            ? `Leave booked for ${selectedEmployeeName}`
+            : 'Leave request submitted',
+        )
         navigate(leaveDetailPath(created.id))
       }
     } catch (error) {
@@ -488,15 +614,66 @@ export function NewLeavePage({ editMode = false }: { editMode?: boolean }) {
       <p className="text-muted-foreground">
         {editMode
           ? 'Update your leave type, dates, reason, or supporting file.'
-          : 'Choose a leave type and dates. The summary updates before you submit.'}
+          : requestEmployeeId !== session?.id && selectedEmployeeName
+            ? `Booking leave for ${selectedEmployeeName}. Their balances and leave rules will apply.`
+            : 'Choose a leave type and dates. The summary updates before you submit.'}
       </p>
 
+      {employeeSelectionError ? (
+        <Alert tone="error">{employeeSelectionError}</Alert>
+      ) : null}
+      {eligibleEmployeesError ? (
+        <Alert tone="error">{eligibleEmployeesError}</Alert>
+      ) : null}
       {typesError ? <Alert tone="error">{typesError}</Alert> : null}
       {balancesError ? <Alert tone="error">{balancesError}</Alert> : null}
 
       <form className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_20rem]" onSubmit={handleSubmit}>
         <FieldGroup className="gap-6">
           {submitError ? <Alert tone="error">{submitError}</Alert> : null}
+
+          {!editMode && canBookForOthers ? (
+            <Field>
+              <FieldLabel htmlFor="leave-for">Leave for</FieldLabel>
+              <select
+                id="leave-for"
+                name="employeeUserId"
+                value={employeeUserId ?? ''}
+                disabled={
+                  eligibleEmployeesLoading || Boolean(eligibleEmployeesError)
+                }
+                onChange={(event) => {
+                  const nextId = Number(event.target.value)
+                  setEmployeeUserId(
+                    Number.isInteger(nextId) && nextId > 0 ? nextId : null,
+                  )
+                  setPreview(null)
+                }}
+                className="h-10 w-full rounded-md border border-input bg-background px-3 text-sm"
+              >
+                {session ? (
+                  <option value={session.id}>
+                    Myself — {session.displayName}
+                  </option>
+                ) : null}
+                {eligibleEmployees.map((employee) => (
+                  <option key={employee.id} value={employee.id}>
+                    {employee.displayName}
+                    {employee.departmentName
+                      ? ` — ${employee.departmentName}`
+                      : ''}
+                  </option>
+                ))}
+              </select>
+              {requestEmployeeId !== session?.id && selectedEmployeeName ? (
+                <FieldDescription>
+                  This request is for {selectedEmployeeName} and will use their
+                  leave balance.
+                </FieldDescription>
+              ) : null}
+              <FieldError>{eligibleEmployeesError}</FieldError>
+            </Field>
+          ) : null}
 
           <FieldSet>
             <FieldLegend>Leave type</FieldLegend>
