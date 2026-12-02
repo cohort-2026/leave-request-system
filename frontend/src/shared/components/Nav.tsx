@@ -36,6 +36,7 @@ const companyPrimary: NavItem[] = [
 
 const managerPrimary: NavItem[] = [
   { to: paths.teamQueue, label: 'Approvals', icon: ClipboardCheck, end: true },
+  { to: paths.adminUsers, label: 'People', icon: UsersRound, end: true },
 ]
 
 const adminPrimary: NavItem[] = [
@@ -105,6 +106,7 @@ export function getPrimaryNav(role: Role, approvalCount?: number | null): NavIte
         : managerPrimary[0],
     )
   }
+  if (role === 'manager') items.push(managerPrimary[1])
   return items
 }
 

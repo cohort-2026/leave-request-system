@@ -270,6 +270,12 @@ export function LeaveDetailPage() {
                 {new Date(request.submittedAt).toLocaleString()}
               </p>
             </div>
+            {request.submittedBy ? (
+              <div>
+                <p className="text-muted-foreground">Booked by</p>
+                <p className="font-medium">{request.submittedBy.name}</p>
+              </div>
+            ) : null}
             {request.approverName || request.reviewerName ? (
               <div>
                 <p className="text-muted-foreground">Approver</p>

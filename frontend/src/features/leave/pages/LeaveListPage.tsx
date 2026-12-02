@@ -224,13 +224,20 @@ export function LeaveListPage() {
                         onClick={() => navigate(leaveDetailPath(request.id))}
                       >
                         <TableCell>
-                          <span className="inline-flex items-center gap-2">
-                            <span
-                              aria-hidden="true"
-                              className={`size-2.5 shrink-0 rounded-[3px] ${leaveTypeDotClass[leaveTypeColour(request.leaveType)]}`}
-                            />
-                            {request.leaveType}
-                          </span>
+                          <div className="grid gap-1">
+                            <span className="inline-flex items-center gap-2">
+                              <span
+                                aria-hidden="true"
+                                className={`size-2.5 shrink-0 rounded-[3px] ${leaveTypeDotClass[leaveTypeColour(request.leaveType)]}`}
+                              />
+                              {request.leaveType}
+                            </span>
+                            {request.submittedBy ? (
+                              <span className="text-xs text-muted-foreground">
+                                Booked by {request.submittedBy.name}
+                              </span>
+                            ) : null}
+                          </div>
                         </TableCell>
                         <TableCell>{formatDates(request)}</TableCell>
                         <TableCell>{request.workingDays}</TableCell>
@@ -272,6 +279,11 @@ export function LeaveListPage() {
                         {approverLabel(request)} ·{' '}
                         {formatSubmitted(request.submittedAt)}
                       </span>
+                      {request.submittedBy ? (
+                        <span className="text-xs text-muted-foreground">
+                          Booked by {request.submittedBy.name}
+                        </span>
+                      ) : null}
                     </button>
                   </li>
                 ))}

@@ -32,6 +32,7 @@ export type MyLeaveRequest = {
   decisionReason: string | null
   reviewerName?: string | null
   approverName?: string | null
+  submittedBy?: { id: number; name: string }
   isOwner?: boolean
   hasStarted?: boolean
   canWithdraw?: boolean
@@ -85,6 +86,7 @@ export type LeavePreviewResponse = {
 }
 
 export type LeaveRequestInput = {
+  employeeUserId?: number
   leaveTypeId: number
   start: string
   end: string
@@ -98,6 +100,22 @@ export type LeaveRequestInput = {
 
 export type SubmittedLeaveRequest = {
   id: string
+}
+
+export type EligibleLeaveEmployee = {
+  id: number
+  email: string
+  displayName: string
+  role: 'staff' | 'manager'
+  departmentId: number | null
+  departmentName: string | null
+}
+
+export async function fetchEligibleLeaveEmployees() {
+  const response = await apiRequest<{ employees: EligibleLeaveEmployee[] }>(
+    '/api/leave/eligible-employees',
+  )
+  return response.employees
 }
 
 type LeaveSubmitResponse = {
@@ -118,6 +136,7 @@ export function previewLeave(
   end: string,
   signal?: AbortSignal,
   parts?: { startPart?: DayPart; endPart?: DayPart },
+  employeeUserId?: number,
 ): Promise<LeavePreviewResponse> {
   const params = new URLSearchParams({
     leaveTypeId: String(leaveTypeId),
@@ -129,6 +148,9 @@ export function previewLeave(
   }
   if (parts?.endPart && parts.endPart !== 'full') {
     params.set('endPart', parts.endPart)
+  }
+  if (employeeUserId !== undefined) {
+    params.set('employeeUserId', String(employeeUserId))
   }
 
   return apiRequest<LeavePreviewResponse>(`/api/leave/preview?${params}`, {
@@ -160,6 +182,9 @@ export async function submitLeaveRequest(
 
 function leaveRequestForm(input: LeaveRequestInput): FormData {
   const body = new FormData()
+  if (input.employeeUserId !== undefined) {
+    body.set('employeeUserId', String(input.employeeUserId))
+  }
   body.set('leaveTypeId', String(input.leaveTypeId))
   body.set('start', input.start)
   body.set('end', input.end)
