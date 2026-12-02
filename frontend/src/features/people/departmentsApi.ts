@@ -18,22 +18,30 @@ export function listDepartments() {
   ).then((body) => body.departments)
 }
 
-export function createDepartment(name: string) {
+export function createDepartment(input: {
+  name: string
+  managerId?: number | null
+  memberIds?: number[]
+}) {
   return apiRequest<Department>('/api/companies/current/departments', {
     method: 'POST',
-    body: JSON.stringify({ name }),
+    body: JSON.stringify({
+      name: input.name,
+      managerId: input.managerId ?? null,
+      memberIds: input.memberIds ?? [],
+    }),
   })
 }
 
-export function updateDepartmentManager(
+export function updateDepartmentRoster(
   id: number,
-  managerId: number | null,
+  input: { managerId: number | null; memberIds: number[] },
 ) {
   return apiRequest<Department>(
-    `/api/companies/current/departments/${id}/manager`,
+    `/api/companies/current/departments/${id}/roster`,
     {
       method: 'PATCH',
-      body: JSON.stringify({ managerId }),
+      body: JSON.stringify(input),
     },
   )
 }

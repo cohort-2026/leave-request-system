@@ -816,6 +816,34 @@ button.button-primary:hover:not(:disabled) {
   }
 }
 
+.departments-page {
+  display: grid;
+  gap: var(--spacing-section);
+  align-items: start;
+}
+
+.departments-page input[type='checkbox'] {
+  width: 1.15rem;
+  height: 1.15rem;
+  margin: 0;
+  padding: 0;
+  flex-shrink: 0;
+  accent-color: var(--color-primary);
+}
+
+.departments-page .check-row {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: var(--spacing-stack);
+}
+
+@media (min-width: 800px) {
+  .departments-page {
+    grid-template-columns: minmax(16rem, 0.9fr) minmax(0, 1.4fr);
+  }
+}
+
 .empty-state {
   display: grid;
   gap: var(--spacing-field);
