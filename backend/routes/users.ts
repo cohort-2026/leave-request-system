@@ -5,6 +5,7 @@ import {
   requireRole,
   type AuthedUser,
 } from "../middleware/auth.js";
+import { isIsoDate } from "../leave/cycles.js";
 import { toPublicUser, type UserRow } from "../session.js";
 import { requireCompanyId, sameCompanyId } from "../tenancy.js";
 
@@ -32,7 +33,12 @@ type PublicUserRow = Pick<
   | "company_name"
   | "company_id"
 > &
-  Partial<Pick<UserRow, "department_id" | "department_name">>;
+  Partial<
+    Pick<
+      UserRow,
+      "department_id" | "department_name" | "employment_start_date"
+    >
+  >;
 
 function isAssignableRole(value: unknown): value is AssignableRole {
   return (
@@ -73,7 +79,8 @@ usersRouter.get("/:id", requireAuth, async (req, res) => {
   const result = await pool.query<PublicUserRow>(
     `SELECT users.id, users.email, users.role, users.display_name,
             users.status, users.company_name, users.company_id,
-            users.department_id, departments.name AS department_name
+            users.department_id, departments.name AS department_name,
+            users.employment_start_date
      FROM users
      LEFT JOIN departments
        ON departments.id = users.department_id
@@ -196,12 +203,75 @@ usersRouter.patch(
        SET department_id = $1
        WHERE id = $2 AND company_id = $3
        RETURNING id, email, role, display_name, status, company_name,
-         company_id, department_id,
+         company_id, department_id, employment_start_date,
          (SELECT departments.name
           FROM departments
           WHERE departments.id = users.department_id
             AND departments.company_id = users.company_id) AS department_name`,
       [departmentId, id, actorCompanyId],
+    );
+    if (updated.rowCount === 0) {
+      res.status(404).json({ error: "Not found" });
+      return;
+    }
+
+    res.json(toPublicUser(updated.rows[0]));
+  },
+);
+
+usersRouter.patch(
+  "/:id",
+  requireAuth,
+  requireRole("company_admin"),
+  async (req, res) => {
+    const actorCompanyId = requireCompanyId(req.user, res);
+    if (actorCompanyId === null) {
+      return;
+    }
+
+    const id = Number(req.params.id);
+    if (!isPositiveInteger(id)) {
+      res.status(400).json({ error: "Invalid user id" });
+      return;
+    }
+
+    const startValue = req.body?.employmentStartDate;
+    if (typeof startValue !== "string" || !isIsoDate(startValue)) {
+      res.status(400).json({ error: "employmentStartDate must be YYYY-MM-DD" });
+      return;
+    }
+
+    const user = await pool.query<Pick<UserRow, "id" | "company_id" | "role">>(
+      `SELECT id, company_id, role
+       FROM users
+       WHERE id = $1`,
+      [id],
+    );
+    const target = user.rows[0];
+    if (!target) {
+      res.status(404).json({ error: "Not found" });
+      return;
+    }
+    if (!sameCompanyId(target.company_id, actorCompanyId)) {
+      res.status(403).json({ error: NOT_ALLOWED });
+      return;
+    }
+    if (target.role === "platform") {
+      res.status(403).json({ error: NOT_ALLOWED });
+      return;
+    }
+
+    const updated = await pool.query<PublicUserRow>(
+      `UPDATE users
+       SET employment_start_date = $1::date
+       WHERE id = $2 AND company_id = $3
+       RETURNING id, email, role, display_name, status, company_name,
+         company_id, department_id, employment_start_date,
+         (SELECT departments.name
+          FROM departments
+          WHERE departments.id = users.department_id
+            AND departments.company_id = users.company_id) AS department_name`,
+      [startValue, id, actorCompanyId],
     );
     if (updated.rowCount === 0) {
       res.status(404).json({ error: "Not found" });
@@ -241,7 +311,8 @@ async function changeCompanyUserRole(input: {
     const found = await client.query<PublicUserRow>(
       `SELECT users.id, users.email, users.role, users.display_name,
               users.status, users.company_name, users.company_id,
-              users.department_id, departments.name AS department_name
+              users.department_id, departments.name AS department_name,
+              users.employment_start_date
        FROM users
        LEFT JOIN departments
          ON departments.id = users.department_id

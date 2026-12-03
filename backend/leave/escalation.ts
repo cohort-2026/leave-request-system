@@ -393,6 +393,7 @@ async function processRequest(
         due.leave_type_id,
         Number(due.working_days_count),
         client,
+        due.start_date,
       );
       if (!applied) {
         throw new Error(

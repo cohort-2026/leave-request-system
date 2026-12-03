@@ -403,6 +403,8 @@ async function loadLiabilityRows(
        ON balance.company_id = $1
       AND balance.user_id = employee.id
       AND balance.leave_type_id = leave_types.id
+      AND balance.cycle_start <= CURRENT_DATE
+      AND balance.cycle_end >= CURRENT_DATE
      LEFT JOIN LATERAL (
        SELECT SUM(request.working_days_count) AS pending_days
        FROM leave_requests AS request
@@ -456,6 +458,8 @@ async function loadBalanceExportRows(
        ON balance.company_id = $1
       AND balance.user_id = employee.id
       AND balance.leave_type_id = leave_types.id
+      AND balance.cycle_start <= CURRENT_DATE
+      AND balance.cycle_end >= CURRENT_DATE
      LEFT JOIN LATERAL (
        SELECT SUM(request.working_days_count) AS pending_days
        FROM leave_requests AS request

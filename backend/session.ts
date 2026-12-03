@@ -23,6 +23,7 @@ export type PublicUser = {
   companyName: string | null;
   departmentId: number | null;
   departmentName: string | null;
+  employmentStartDate: string | null;
 };
 
 export type UserRow = {
@@ -36,6 +37,7 @@ export type UserRow = {
   company_id: number | null;
   department_id?: number | null;
   department_name?: string | null;
+  employment_start_date?: string | Date | null;
 };
 
 function jwtSecret(): string {
@@ -77,6 +79,7 @@ export function toPublicUser(
         | "company_id"
         | "department_id"
         | "department_name"
+        | "employment_start_date"
       >
     >,
 ): PublicUser {
@@ -84,6 +87,13 @@ export function toPublicUser(
     row.status === "pending_verification" || row.status === "pending_approval"
       ? row.status
       : "active";
+  const start = row.employment_start_date;
+  const employmentStartDate =
+    typeof start === "string" && /^\d{4}-\d{2}-\d{2}/.test(start)
+      ? start.slice(0, 10)
+      : start instanceof Date && !Number.isNaN(start.getTime())
+        ? start.toISOString().slice(0, 10)
+        : null;
 
   return {
     id: row.id,
@@ -95,6 +105,7 @@ export function toPublicUser(
     companyName: row.company_name ?? null,
     departmentId: row.department_id ?? null,
     departmentName: row.department_name ?? null,
+    employmentStartDate,
   };
 }
 

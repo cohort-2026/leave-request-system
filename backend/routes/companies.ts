@@ -239,7 +239,9 @@ type CompanyUserRow = Pick<
   | "company_name"
   | "company_id"
 > &
-  Partial<Pick<UserRow, "department_id" | "department_name">>;
+  Partial<
+    Pick<UserRow, "department_id" | "department_name" | "employment_start_date">
+  >;
 
 function isPositiveInteger(value: unknown): value is number {
   return typeof value === "number" && Number.isInteger(value) && value > 0;
@@ -1718,7 +1720,8 @@ companiesRouter.get(
     const result = await pool.query<CompanyUserRow>(
       `SELECT users.id, users.email, users.role, users.display_name,
               users.status, users.company_name, users.company_id,
-              users.department_id, departments.name AS department_name
+              users.department_id, departments.name AS department_name,
+              users.employment_start_date
        FROM users
        LEFT JOIN departments
          ON departments.id = users.department_id

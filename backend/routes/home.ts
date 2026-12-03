@@ -373,6 +373,8 @@ async function loadCompanyLiability(companyId: number): Promise<{
          ON balances.company_id = $1
         AND balances.user_id = employees.id
         AND balances.leave_type_id = leave_types.id
+        AND balances.cycle_start <= CURRENT_DATE
+        AND balances.cycle_end >= CURRENT_DATE
        LEFT JOIN LATERAL (
          SELECT SUM(request.working_days_count) AS pending_days
          FROM leave_requests AS request

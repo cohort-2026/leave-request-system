@@ -2,12 +2,15 @@ import { Router, type Request } from "express";
 import { pool } from "../db.js";
 import { sendMail } from "../mail/index.js";
 import { runDueLeaveEscalations, runDueWorkingDayEscalations } from "../leave/escalation.js";
+import { runMonthlyAccrual } from "../leave/ledger.js";
 import { enqueueNotification } from "../notifications.js";
 import { countWorkingDaysAfter } from "../leave/workingDays.js";
 import { dateInSast, todayInSast } from "../leave/todayInSast.js";
+import { isIsoMonth } from "../leave/cycles.js";
 import { requireAuth, requireRole } from "../middleware/auth.js";
 
 export const jobsRouter = Router();
+export const accrualRouter = Router();
 
 function authorized(req: Request): boolean {
   const secret = process.env.INTERNAL_JOBS_SECRET ?? process.env.JOBS_SECRET ?? process.env.CRON_SECRET;
@@ -327,11 +330,13 @@ jobsRouter.post("/run", async (req, res) => {
       pool.query("SELECT 1").then(() => runDueLeaveEscalations()),
       pool.query("SELECT 1").then(() => runDueWorkingDayEscalations()),
     ]);
+    const accrual = await runMonthlyAccrual(todayInSast().slice(0, 7));
     res.json({
       ok: true,
       mail,
       reminders,
       digest,
+      accrual,
       escalations: {
         hourBased,
         workingDays,
@@ -358,11 +363,13 @@ jobsRouter.post(
         runDueLeaveEscalations(),
         runDueWorkingDayEscalations(),
       ]);
+      const accrual = await runMonthlyAccrual(todayInSast().slice(0, 7));
       res.json({
         ok: true,
         mail,
         reminders,
         digest,
+        accrual,
         escalations: { hourBased, workingDays },
       });
     } catch (error) {
@@ -373,3 +380,27 @@ jobsRouter.post(
     }
   },
 );
+
+accrualRouter.post("/run", async (req, res) => {
+  if (!authorized(req)) {
+    res.status(401).json({ error: "Invalid jobs secret" });
+    return;
+  }
+  const monthValue =
+    typeof req.query.month === "string" && req.query.month.length > 0
+      ? req.query.month
+      : todayInSast().slice(0, 7);
+  if (!isIsoMonth(monthValue)) {
+    res.status(400).json({ error: "month must be YYYY-MM" });
+    return;
+  }
+  try {
+    const result = await runMonthlyAccrual(monthValue);
+    res.json({ ok: true, month: monthValue, ...result });
+  } catch (error) {
+    res.status(500).json({
+      error: "Accrual run failed",
+      message: error instanceof Error ? error.message : "Unknown error",
+    });
+  }
+});

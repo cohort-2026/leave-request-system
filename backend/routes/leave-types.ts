@@ -1,5 +1,7 @@
 import { Router } from "express";
 import { grantLeaveTypeBalances } from "../leave/balances.js";
+import { eligibilityDate, isEligibleOn } from "../leave/cycles.js";
+import { todayInSast } from "../leave/todayInSast.js";
 import { pool } from "../db.js";
 import { requireAuth, requireRole } from "../middleware/auth.js";
 import { requireCompanyId } from "../tenancy.js";
@@ -33,6 +35,9 @@ type LeaveTypeRow = {
   allow_backdate: boolean;
   requires_document_after_days: number | null;
   ignores_blocks: boolean;
+  cycle_kind: string;
+  accrual: string;
+  eligible_after_months: number;
 };
 
 type LeaveTypeFields = {
@@ -60,6 +65,9 @@ function toPublicLeaveType(row: LeaveTypeRow) {
     allowBackdate: row.allow_backdate,
     requiresDocumentAfterDays: row.requires_document_after_days,
     ignoresBlocks: row.ignores_blocks,
+    cycleKind: row.cycle_kind,
+    accrual: row.accrual,
+    eligibleAfterMonths: row.eligible_after_months,
   };
 }
 
@@ -69,7 +77,10 @@ const LEAVE_TYPE_SELECT = `id, name, default_days, has_balance, cycle_months,
        COALESCE(is_active, true) AS is_active,
        allow_backdate,
        requires_document_after_days,
-       COALESCE(ignores_blocks, false) AS ignores_blocks`;
+       COALESCE(ignores_blocks, false) AS ignores_blocks,
+       COALESCE(cycle_kind, 'calendar') AS cycle_kind,
+       COALESCE(accrual, 'upfront') AS accrual,
+       COALESCE(eligible_after_months, 0) AS eligible_after_months`;
 
 function isLeaveTypeColour(value: unknown): value is LeaveTypeColour {
   return (
@@ -277,7 +288,54 @@ leaveTypesRouter.get(
       [companyId],
     );
 
-    res.json({ leaveTypes: result.rows.map(toPublicLeaveType) });
+    const employeeUserIdValue = req.query.employeeUserId;
+    const employeeUserId =
+      employeeUserIdValue === undefined || employeeUserIdValue === ""
+        ? req.user!.id
+        : Number(employeeUserIdValue);
+    const asOf = todayInSast();
+    const startResult = await pool.query<{
+      employment_start_date: string | Date | null;
+      company_id: number | null;
+    }>(
+      `SELECT employment_start_date, company_id
+       FROM users
+       WHERE id = $1
+       LIMIT 1`,
+      [Number.isInteger(employeeUserId) && employeeUserId > 0
+        ? employeeUserId
+        : req.user!.id],
+    );
+    const employee = startResult.rows[0];
+    const employmentStart =
+      employee && employee.company_id === companyId
+        ? typeof employee.employment_start_date === "string"
+          ? employee.employment_start_date.slice(0, 10)
+          : employee.employment_start_date instanceof Date
+            ? employee.employment_start_date.toISOString().slice(0, 10)
+            : asOf
+        : asOf;
+
+    const leaveTypes = [];
+    const unavailableTypes = [];
+    for (const row of result.rows) {
+      const availableFrom = eligibilityDate(
+        employmentStart,
+        row.eligible_after_months,
+      );
+      if (!isEligibleOn(employmentStart, row.eligible_after_months, asOf)) {
+        unavailableTypes.push({
+          id: row.id,
+          name: row.name,
+          colour: row.colour,
+          availableFrom,
+        });
+        continue;
+      }
+      leaveTypes.push(toPublicLeaveType(row));
+    }
+
+    res.json({ leaveTypes, unavailableTypes });
   },
 );
 
@@ -343,9 +401,10 @@ adminLeaveTypesRouter.post(
         `INSERT INTO leave_types (
            company_id, name, default_days, has_balance, cycle_months,
            colour, allowance_period, is_active, allow_backdate,
-           requires_document_after_days, ignores_blocks
+           requires_document_after_days, ignores_blocks,
+           cycle_kind, accrual, eligible_after_months
          )
-         VALUES ($1, $2, $3, $4, $5, $6, 'annual', $7, $8, $9, $10)
+         VALUES ($1, $2, $3, $4, $5, $6, 'annual', $7, $8, $9, $10, $11, $12, $13)
          RETURNING ${LEAVE_TYPE_SELECT}`,
         [
           companyId,
@@ -358,6 +417,9 @@ adminLeaveTypesRouter.post(
           allowBackdate,
           requiresDocumentAfterDays,
           ignoresBlocks,
+          lowerName === "sick" ? "months_36" : "calendar",
+          "upfront",
+          lowerName === "family responsibility" ? 4 : 0,
         ],
       );
       const row = result.rows[0];

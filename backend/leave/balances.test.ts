@@ -19,6 +19,19 @@ describe("toPublicBalance", () => {
       pending_days: "8.0",
       has_balance: true,
       cycle_months: 12,
+      cycle_start: "2026-01-01",
+      cycle_end: "2026-12-31",
+      accrued_days: "10.5",
+      eligible_after_months: 0,
+      accrual: "upfront",
+      cycle_kind: "calendar",
+      employment_start_date: "2026-01-01",
+    });
+
+    assert.equal(balance.accruedToDate, 10.5);
+    assert.deepEqual(balance.cycle, {
+      start: "2026-01-01",
+      end: "2026-12-31",
     });
 
     assert.equal(balance.available, 2.5);
@@ -37,6 +50,13 @@ describe("toPublicBalance", () => {
       pending_days: "3.0",
       has_balance: false,
       cycle_months: null,
+      cycle_start: "2026-01-01",
+      cycle_end: "2026-12-31",
+      accrued_days: "0",
+      eligible_after_months: 0,
+      accrual: "upfront",
+      cycle_kind: "calendar",
+      employment_start_date: "2026-01-01",
     });
 
     assert.equal(balance.hasBalance, false);
@@ -53,9 +73,13 @@ describe("restoreApprovedLeaveBalance", () => {
     const executor = {
       query: async (sql: string, params?: unknown[]) => {
         calls.push({ sql, params });
-        return calls.length === 1
-          ? { rows: [{ has_balance: true }], rowCount: 1 }
-          : { rows: [], rowCount: 1 };
+        if (calls.length === 1) {
+          return { rows: [{ has_balance: true }], rowCount: 1 };
+        }
+        if (/UPDATE leave_balances/.test(sql)) {
+          return { rows: [{ id: 9 }], rowCount: 1 };
+        }
+        return { rows: [], rowCount: 1 };
       },
     } as unknown as PoolClient;
 
@@ -70,7 +94,12 @@ describe("restoreApprovedLeaveBalance", () => {
     assert.equal(restored, "restored");
     assert.match(calls[1].sql, /days_used = days_used - \$4/);
     assert.match(calls[1].sql, /days_remaining = days_remaining \+ \$4/);
-    assert.deepEqual(calls[1].params, [3, 7, 2, 2.5]);
+    assert.equal(calls[1].params?.[0], 3);
+    assert.equal(calls[1].params?.[1], 7);
+    assert.equal(calls[1].params?.[2], 2);
+    assert.equal(calls[1].params?.[3], 2.5);
+    assert.match(String(calls[1].params?.[4]), /^\d{4}-\d{2}-\d{2}$/);
+    assert.match(calls[2].sql, /INSERT INTO leave_balance_entries/);
   });
 
   it("does not update balances for unlimited leave", async () => {

@@ -1,5 +1,6 @@
 import { pool } from "../db.js";
 import { grantDefaultBalances } from "../leave/balances.js";
+import { todayInSast } from "../leave/todayInSast.js";
 import { appOrigin } from "../mail/index.js";
 import type { UserRow } from "../session.js";
 import { hashOnboardingToken, newOnboardingToken } from "./tokens.js";
@@ -115,10 +116,12 @@ export async function onboardWithInvite(input: {
 
     const inserted = await client.query<UserRow>(
       `INSERT INTO users (
-         email, password_hash, role, status, display_name, company_name, company_id
+         email, password_hash, role, status, display_name, company_name, company_id,
+         employment_start_date
        )
-       VALUES ($1, $2, $3, 'pending_verification', $4, $5, $6)
-       RETURNING id, email, role, display_name, status, company_name, company_id`,
+       VALUES ($1, $2, $3, 'pending_verification', $4, $5, $6, $7::date)
+       RETURNING id, email, role, display_name, status, company_name, company_id,
+         employment_start_date`,
       [
         input.email,
         input.passwordHash,
@@ -126,6 +129,7 @@ export async function onboardWithInvite(input: {
         input.displayName,
         company.company_name,
         company.company_id,
+        todayInSast(),
       ],
     );
     const user = inserted.rows[0];

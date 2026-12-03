@@ -1330,6 +1330,7 @@ leaveRouter.post(
             leaveTypeId,
             workingDaysCount,
             client,
+            startDate,
           );
           if (!applied) {
             throw new LeaveRequestError(
@@ -2955,6 +2956,7 @@ leaveRouter.post(
           request.leave_type_id,
           workingDaysCount,
           client,
+          request.start_date,
         );
         if (!restored) {
           throw new LeaveRequestError(
@@ -3218,6 +3220,7 @@ leaveRouter.post(
           request.leave_type_id,
           Number(request.working_days_count),
           client,
+          request.start_date,
         );
         if (!applied) {
           throw new LeaveRequestError(
