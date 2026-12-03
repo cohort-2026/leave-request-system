@@ -268,9 +268,18 @@ export function UserDetailPage() {
       title="Person details"
       eyebrow="Company admin"
       action={
-        <Button asChild variant="outline">
-          <Link to={paths.adminUsers}>Back to people</Link>
-        </Button>
+        <div className="flex flex-wrap gap-2">
+          {person &&
+          person.status === 'active' &&
+          (person.role === 'staff' || person.role === 'manager') ? (
+            <Button asChild>
+              <Link to={`${paths.leaveNew}?for=${person.id}`}>Book leave</Link>
+            </Button>
+          ) : null}
+          <Button asChild variant="outline">
+            <Link to={paths.adminUsers}>Back to people</Link>
+          </Button>
+        </div>
       }
     >
       {loading ? <p className="muted">Loading…</p> : null}

@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useState, type FormEvent } from 'react'
-import { Link, useNavigate, useParams } from 'react-router-dom'
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { toast } from 'sonner'
 import { PageShell } from '../../../app/layouts/PageShell'
+import { useAuth } from '../../../app/providers/useAuth'
 import { Avatar, AvatarFallback } from '../../../components/ui/avatar'
 import { Button } from '../../../components/ui/button'
 import { Calendar } from '../../../components/ui/calendar'
@@ -31,14 +32,20 @@ import {
   leaveDetailPath,
   paths,
 } from '../../../shared/constants/paths'
-import { getLeaveBalances, type LeaveBalance } from '../balancesApi'
 import {
+  getLeaveBalances,
+  getUserLeaveBalances,
+  type LeaveBalance,
+} from '../balancesApi'
+import {
+  fetchBookableEmployees,
   getLeaveTypes,
   fetchMyLeaveRequest,
   previewLeave,
   submitLeaveRequest,
   updateLeaveRequest,
   type DayPart,
+  type BookableEmployee,
   type LeavePreviewResponse,
   type LeaveType,
   type MyLeaveRequest,
@@ -155,6 +162,15 @@ type PreviewState = {
 export function NewLeavePage({ editMode = false }: { editMode?: boolean }) {
   const navigate = useNavigate()
   const { id } = useParams()
+  const [searchParams] = useSearchParams()
+  const { session } = useAuth()
+  const requestedEmployeeId = searchParams.get('for')
+  const parsedEmployeeId =
+    requestedEmployeeId && /^\d+$/.test(requestedEmployeeId)
+      ? Number(requestedEmployeeId)
+      : null
+  const isBookingForSomeoneElse =
+    parsedEmployeeId !== null && parsedEmployeeId !== session?.id
   const [selectedTypeId, setSelectedTypeId] = useState('')
   const [start, setStart] = useState('')
   const [end, setEnd] = useState('')
@@ -172,6 +188,11 @@ export function NewLeavePage({ editMode = false }: { editMode?: boolean }) {
   const [balances, setBalances] = useState<LeaveBalance[]>([])
   const [balancesError, setBalancesError] = useState<string | null>(null)
   const [loadingBalances, setLoadingBalances] = useState(true)
+  const [bookableEmployeeResult, setBookableEmployeeResult] = useState<{
+    id: number
+    employee: BookableEmployee | null
+    error: string | null
+  } | null>(null)
   const [preview, setPreview] = useState<PreviewState | null>(null)
   const [submitError, setSubmitError] = useState<string | null>(null)
   const [submitFieldErrors, setSubmitFieldErrors] = useState<
@@ -179,6 +200,48 @@ export function NewLeavePage({ editMode = false }: { editMode?: boolean }) {
   >({})
   const [submitting, setSubmitting] = useState(false)
   const [uploadLater, setUploadLater] = useState(false)
+
+  useEffect(() => {
+    if (!isBookingForSomeoneElse || parsedEmployeeId === null) return
+    if (session?.role !== 'manager' && session?.role !== 'company_admin') {
+      return
+    }
+
+    let active = true
+    fetchBookableEmployees()
+      .then((employees) => {
+        if (!active) return
+        const employee =
+          employees.find((candidate) => candidate.id === parsedEmployeeId) ??
+          null
+        setBookableEmployeeResult({
+          id: parsedEmployeeId,
+          employee,
+          error: employee
+            ? null
+            : 'You are not allowed to book leave for this person.',
+        })
+      })
+      .catch((error: unknown) => {
+        if (active) {
+          setBookableEmployeeResult({
+            id: parsedEmployeeId,
+            employee: null,
+            error: getErrorMessage(
+              error,
+              'Could not verify that you can book leave for this person.',
+            ),
+          })
+        }
+      })
+    return () => {
+      active = false
+    }
+  }, [
+    isBookingForSomeoneElse,
+    parsedEmployeeId,
+    session?.role,
+  ])
 
   useEffect(() => {
     if (!editMode || !id) return
@@ -228,9 +291,41 @@ export function NewLeavePage({ editMode = false }: { editMode?: boolean }) {
     }
   }, [])
 
+  const selectedEmployee =
+    isBookingForSomeoneElse && parsedEmployeeId !== null
+      ? bookableEmployeeResult?.id === parsedEmployeeId
+        ? bookableEmployeeResult.employee
+        : null
+      : null
+  const employeeSelectionError =
+    requestedEmployeeId === null
+      ? null
+      : parsedEmployeeId === null
+        ? 'Invalid employee id.'
+        : parsedEmployeeId === session?.id
+          ? null
+          : session?.role !== 'manager' && session?.role !== 'company_admin'
+            ? 'You are not allowed to book leave for another person.'
+            : bookableEmployeeResult?.id === parsedEmployeeId
+              ? bookableEmployeeResult.error
+              : null
+  const loadingBookableEmployee =
+    isBookingForSomeoneElse &&
+    employeeSelectionError === null &&
+    selectedEmployee === null
+
   useEffect(() => {
     let cancelled = false
-    getLeaveBalances()
+    if (employeeSelectionError || loadingBookableEmployee) {
+      return
+    }
+    setLoadingBalances(true)
+    setBalancesError(null)
+    const balancesRequest =
+      selectedEmployee && selectedEmployee.id !== session?.id
+        ? getUserLeaveBalances(selectedEmployee.id)
+        : getLeaveBalances()
+    balancesRequest
       .then((data) => {
         if (!cancelled) setBalances(data)
       })
@@ -245,7 +340,12 @@ export function NewLeavePage({ editMode = false }: { editMode?: boolean }) {
     return () => {
       cancelled = true
     }
-  }, [])
+  }, [
+    employeeSelectionError,
+    loadingBookableEmployee,
+    selectedEmployee,
+    session?.id,
+  ])
 
   const balancesWithIds = useMemo(
     () => withLeaveTypeIds(balances, leaveTypes),
@@ -259,8 +359,13 @@ export function NewLeavePage({ editMode = false }: { editMode?: boolean }) {
     : null
   const invalidDateRange = Boolean(start && end && end < start)
   const previewKey =
-    selectedTypeId && start && end && !invalidDateRange
-      ? `${selectedTypeId}:${start}:${end}:${startPart}:${endPart}`
+    selectedTypeId &&
+    start &&
+    end &&
+    !invalidDateRange &&
+    !employeeSelectionError &&
+    !loadingBookableEmployee
+      ? `${selectedEmployee?.id ?? session?.id}:${selectedTypeId}:${start}:${end}:${startPart}:${endPart}`
       : null
   const currentPreview =
     previewKey && preview?.key === previewKey ? preview : null
@@ -318,10 +423,12 @@ export function NewLeavePage({ editMode = false }: { editMode?: boolean }) {
     overBalance ||
     missingReason ||
     missingFile ||
-    isBlocked
+    isBlocked ||
+    Boolean(employeeSelectionError) ||
+    loadingBookableEmployee
 
   useEffect(() => {
-    if (!previewKey) return
+    if (!previewKey || employeeSelectionError || loadingBookableEmployee) return
 
     const controller = new AbortController()
     const timer = window.setTimeout(() => {
@@ -331,6 +438,7 @@ export function NewLeavePage({ editMode = false }: { editMode?: boolean }) {
         end,
         controller.signal,
         { startPart, endPart },
+        selectedEmployee?.id,
       )
         .then((result) => {
           if (!controller.signal.aborted) {
@@ -354,7 +462,17 @@ export function NewLeavePage({ editMode = false }: { editMode?: boolean }) {
       window.clearTimeout(timer)
       controller.abort()
     }
-  }, [previewKey, selectedTypeId, start, end, startPart, endPart])
+  }, [
+    employeeSelectionError,
+    loadingBookableEmployee,
+    previewKey,
+    selectedEmployee?.id,
+    selectedTypeId,
+    start,
+    end,
+    startPart,
+    endPart,
+  ])
 
   const excludedDates = useMemo(
     () => (currentPreview?.data ? excludedDatesFrom(currentPreview.data) : []),
@@ -400,6 +518,7 @@ export function NewLeavePage({ editMode = false }: { editMode?: boolean }) {
 
     try {
       const input = {
+        ...(selectedEmployee ? { employeeUserId: selectedEmployee.id } : {}),
         leaveTypeId: selectedType.id,
         start,
         end,
@@ -416,7 +535,11 @@ export function NewLeavePage({ editMode = false }: { editMode?: boolean }) {
         navigate(leaveDetailPath(id))
       } else {
         const created = await submitLeaveRequest(input)
-        toast.success('Leave request submitted')
+        toast.success(
+          selectedEmployee
+            ? `Leave booked for ${selectedEmployee.displayName}`
+            : 'Leave request submitted',
+        )
         navigate(leaveDetailPath(created.id))
       }
     } catch (error) {
@@ -488,15 +611,46 @@ export function NewLeavePage({ editMode = false }: { editMode?: boolean }) {
       <p className="text-muted-foreground">
         {editMode
           ? 'Update your leave type, dates, reason, or supporting file.'
-          : 'Choose a leave type and dates. The summary updates before you submit.'}
+          : selectedEmployee
+            ? `Booking leave for ${selectedEmployee.displayName}. Their balance will be used.`
+            : 'Choose a leave type and dates. The summary updates before you submit.'}
       </p>
 
+      {employeeSelectionError ? (
+        <Alert tone="error">{employeeSelectionError}</Alert>
+      ) : null}
+      {loadingBookableEmployee ? (
+        <p className="text-sm text-muted-foreground" role="status">
+          Checking permission to book for this person…
+        </p>
+      ) : null}
       {typesError ? <Alert tone="error">{typesError}</Alert> : null}
       {balancesError ? <Alert tone="error">{balancesError}</Alert> : null}
 
       <form className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_20rem]" onSubmit={handleSubmit}>
         <FieldGroup className="gap-6">
           {submitError ? <Alert tone="error">{submitError}</Alert> : null}
+
+          {selectedEmployee ? (
+            <Field>
+              <FieldLabel id="leave-for-person-label">Leave for</FieldLabel>
+              <div
+                role="textbox"
+                aria-readonly="true"
+                aria-labelledby="leave-for-person-label"
+                className="min-h-10 min-w-0 w-full break-words rounded-md border border-input bg-muted/40 px-3 py-2 text-sm"
+              >
+                {selectedEmployee.displayName}
+                {selectedEmployee.departmentName
+                  ? ` · ${selectedEmployee.departmentName}`
+                  : ''}
+              </div>
+              <FieldDescription>
+                This request will use {selectedEmployee.displayName}’s leave
+                balance.
+              </FieldDescription>
+            </Field>
+          ) : null}
 
           <FieldSet>
             <FieldLegend>Leave type</FieldLegend>
@@ -713,8 +867,12 @@ export function NewLeavePage({ editMode = false }: { editMode?: boolean }) {
             ) : null}
           </Field>
 
-          <div className="flex flex-wrap gap-2">
-            <Button type="submit" disabled={submitDisabled}>
+          <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap">
+            <Button
+              type="submit"
+              className="w-full sm:w-auto"
+              disabled={submitDisabled}
+            >
               {submitting
                 ? editMode
                   ? 'Saving…'
@@ -726,6 +884,7 @@ export function NewLeavePage({ editMode = false }: { editMode?: boolean }) {
             <Button
               variant="outline"
               type="button"
+              className="w-full sm:w-auto"
               onClick={() =>
                 navigate(editMode && id ? leaveDetailPath(id) : paths.leave)
               }

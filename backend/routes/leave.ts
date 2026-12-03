@@ -771,6 +771,66 @@ async function canDownloadSupportingFile(
 }
 
 leaveRouter.get(
+  "/bookable-employees",
+  requireAuth,
+  requireRole("manager", "company_admin"),
+  async (req, res) => {
+    const companyId = requireCompanyId(req.user, res);
+    if (companyId === null) return;
+
+    const result = await pool.query<{
+      id: number;
+      email: string;
+      display_name: string | null;
+      role: "staff" | "manager";
+      department_id: number | null;
+      department_name: string | null;
+    }>(
+      `SELECT employee.id, employee.email, employee.display_name,
+              employee.role, employee.department_id,
+              department.name AS department_name
+       FROM users AS employee
+       LEFT JOIN departments AS department
+         ON department.id = employee.department_id
+        AND department.company_id = employee.company_id
+       WHERE employee.company_id = $1
+         AND employee.status = 'active'
+         AND employee.id <> $2
+         AND (
+           ($3 = 'company_admin' AND employee.role IN ('staff', 'manager'))
+           OR (
+             $3 = 'manager'
+             AND employee.role = 'staff'
+             AND (
+               employee.department_id = (
+                 SELECT actor.department_id
+                 FROM users AS actor
+                 WHERE actor.id = $2
+                   AND actor.company_id = $1
+               )
+               OR department.manager_id = $2
+             )
+           )
+         )
+       ORDER BY LOWER(COALESCE(employee.display_name, employee.email)),
+                employee.id`,
+      [companyId, req.user!.id, req.user!.role],
+    );
+
+    res.json({
+      employees: result.rows.map((employee) => ({
+        id: employee.id,
+        email: employee.email,
+        displayName: employee.display_name ?? employee.email,
+        role: employee.role,
+        departmentId: employee.department_id,
+        departmentName: employee.department_name,
+      })),
+    });
+  },
+);
+
+leaveRouter.get(
   "/preview",
   requireAuth,
   requireRole("staff", "manager", "company_admin"),
