@@ -291,7 +291,7 @@ Body: `{ "issuer", "clientId", "clientSecret?", "emailDomain", "enabled" }`. The
 
 ### `POST /api/auth/sso/start` — anyone
 
-Body: `{ "identifier" }` (company slug such as `acme`, or a work email such as `staff@leave.local`). Local mock only when `ALLOW_MOCK_SSO=true` (`NODE_ENV !== "production"`). `ALLOW_MOCK_PAY` does not enable SSO. SSO users skip password and TOTP; the session cookie is still `lrs_session`. The login SSO box is hidden unless `VITE_ALLOW_MOCK_SSO=true`.
+Body: `{ "identifier" }` (company slug such as `acme`, or a work email such as `staff@leave.local`). Local mock only when `ALLOW_MOCK_SSO=true` (`NODE_ENV !== "production"`). `ALLOW_MOCK_PAY` does not enable SSO. The mock identity check does not authenticate the user or set a session; successful checks return to login with the verified email prefilled. The user must still enter their account password and complete TOTP. The login SSO box is hidden unless `VITE_ALLOW_MOCK_SSO=true`.
 
 - 200 `{ "authorizationUrl" }` pointing at this app’s mock authorize page
 - 400 missing identifier
@@ -302,9 +302,9 @@ Body: `{ "identifier" }` (company slug such as `acme`, or a work email such as `
 
 ### `GET /api/auth/sso/callback` — anyone
 
-Mock OIDC callback. Validates `code` + `state`, matches the email to an existing user in **that** company, sets `lrs_session`, redirects to `APP_ORIGIN`. Does **not** JIT-create users. Does **not** run app password or TOTP.
+Mock OIDC callback. Validates `code` + `state`, matches the email to an active, existing user in **that** company, and redirects to `/login?mockSso=verified&email=...`. Does **not** set `lrs_session` or authenticate the user. The normal password login and TOTP challenge are still required. Does **not** JIT-create users.
 
-- 302 to `/` with `lrs_session`
+- 302 to the login page with the verified email prefilled and no session cookie
 - 403 `{ "error": "Ask your admin to provision your account." }` when the email is not provisioned in that company
 - 403 cross-company email (Khumalo cannot finish Acme’s callback)
 - 503 in production

@@ -16,7 +16,7 @@
 | `PUT /api/companies/current/sso` | `company_admin` of a company. Body `{ issuer, clientId, clientSecret?, emailDomain, enabled }`. Omitting `clientSecret` keeps the stored cipher. Never returns the raw secret. |
 | `POST /api/auth/sso/start` | Anyone (no login). Body `{ identifier }` (company slug or work email). Local mock only when `ALLOW_MOCK_SSO=true`: **200** `{ authorizationUrl }`. Unknown company or SSO off: **404**. Default off. `ALLOW_MOCK_PAY` does not enable this. `NODE_ENV === "production"`: **503**. |
 | `GET /api/auth/sso/start?company=` | Anyone (no login). Same lookup as POST; local mock **302** to the mock authorize page when `ALLOW_MOCK_SSO=true`. Production **503**. |
-| `GET /api/auth/sso/callback` | Anyone (no login). Mock OIDC callback when `ALLOW_MOCK_SSO=true`. Matches an existing user in that company, sets `lrs_session`, skips password and TOTP. Unprovisioned email: **403**. Cross-company email: **403**. Production **503**. |
+| `GET /api/auth/sso/callback` | Anyone (no login). Mock OIDC callback when `ALLOW_MOCK_SSO=true`. Matches an active user in that company and redirects to login with the email prefilled; it does not set a session. Password and TOTP are still required. Unprovisioned email: **403**. Cross-company email: **403**. Production **503**. |
 | `GET /api/companies/current/calendar` | `company_admin` of a company. Returns its seven working-day flags and holidays. |
 | `PATCH /api/companies/current/calendar` | `company_admin` of a company. Requires all seven weekday settings as booleans. Staff, managers, and platform are **403**. |
 | `POST /api/companies/current/holidays` | `company_admin` of a company. Adds a holiday using `{ date: "YYYY-MM-DD", name }`; duplicate dates in that company are **409**. |
