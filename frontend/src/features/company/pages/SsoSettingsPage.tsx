@@ -107,8 +107,9 @@ export function SsoSettingsPage() {
     <PageShell title="Company SSO" eyebrow="Company admin">
       <div className="grid max-w-4xl gap-5">
         <p className="text-sm leading-6 text-muted-foreground">
-          Configure the details used by the local OpenID Connect sign-in
-          simulation. It is available only when ALLOW_MOCK_SSO is enabled.
+          Configure the simulated identity provider. Sign-in still asks for
+          the account password and authenticator. The login box stays hidden
+          unless mock SSO is enabled.
         </p>
         {error ? <Alert tone="error">{error}</Alert> : null}
         {notice ? <Alert tone="success">{notice}</Alert> : null}

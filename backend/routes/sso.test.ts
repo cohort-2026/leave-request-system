@@ -23,8 +23,9 @@ after(async () => {
 describe("mock SSO callback", () => {
   it("returns to password login without creating a session", async () => {
     const originalQuery = pool.query;
-    pool.query = (async (query: string) => {
-      if (query.includes("FROM company_oidc_settings")) {
+    pool.query = (async (query: string | { text?: string }) => {
+      const text = typeof query === "string" ? query : query.text ?? "";
+      if (text.includes("FROM company_oidc_settings")) {
         return {
           rows: [
             {
@@ -38,8 +39,8 @@ describe("mock SSO callback", () => {
           ],
         };
       }
-      if (query.includes("FROM users")) {
-        return { rows: [{ id: 21, status: "active" }] };
+      if (text.includes("FROM users")) {
+        return { rows: [{ status: "active" }] };
       }
       throw new Error("Unexpected SSO callback query");
     }) as typeof pool.query;
