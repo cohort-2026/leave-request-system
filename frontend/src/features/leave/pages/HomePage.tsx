@@ -608,6 +608,7 @@ function LiabilityCard({ briefing }: { briefing: HomeSummary }) {
 }
 
 function HrBriefing({ briefing }: { briefing: HomeSummary }) {
+  const sickPatternAlerts = briefing.sickPatternAlerts ?? []
   return (
     <div className="grid gap-4 lg:grid-cols-[minmax(0,1.2fr)_minmax(18rem,0.8fr)]">
       <Card>
@@ -623,7 +624,45 @@ function HrBriefing({ briefing }: { briefing: HomeSummary }) {
           />
         </CardContent>
       </Card>
-      <LiabilityCard briefing={briefing} />
+      <div className="grid content-start gap-4">
+        <Card>
+          <CardHeader>
+            <CardTitle>Sick pattern alerts</CardTitle>
+            <CardDescription>
+              More than two sick leave requests in the last 8 weeks
+            </CardDescription>
+          </CardHeader>
+          <CardContent>
+            {sickPatternAlerts.length === 0 ? (
+              <EmptyMessage>No sick pattern alerts.</EmptyMessage>
+            ) : (
+              <ItemGroup>
+                {sickPatternAlerts.map((alert) => (
+                  <Item key={String(alert.id)} variant="outline">
+                    <ItemMedia>
+                      <Avatar>
+                        <AvatarFallback>
+                          {initials(alert.employeeName)}
+                        </AvatarFallback>
+                      </Avatar>
+                    </ItemMedia>
+                    <ItemContent>
+                      <ItemTitle>{alert.employeeName}</ItemTitle>
+                      <ItemDescription>
+                        {alert.sickCount} sick leave requests
+                      </ItemDescription>
+                    </ItemContent>
+                    <ItemActions>
+                      <Badge variant="destructive">Pattern</Badge>
+                    </ItemActions>
+                  </Item>
+                ))}
+              </ItemGroup>
+            )}
+          </CardContent>
+        </Card>
+        <LiabilityCard briefing={briefing} />
+      </div>
     </div>
   )
 }
