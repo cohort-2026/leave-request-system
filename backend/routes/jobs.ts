@@ -2,6 +2,7 @@ import { Router, type Request } from "express";
 import { pool } from "../db.js";
 import { sendMail } from "../mail/index.js";
 import { runDueLeaveEscalations, runDueWorkingDayEscalations } from "../leave/escalation.js";
+import { runCarryExpiry } from "../leave/carryOver.js";
 import { runMonthlyAccrual } from "../leave/ledger.js";
 import { enqueueNotification } from "../notifications.js";
 import { countWorkingDaysAfter } from "../leave/workingDays.js";
@@ -11,6 +12,7 @@ import { requireAuth, requireRole } from "../middleware/auth.js";
 
 export const jobsRouter = Router();
 export const accrualRouter = Router();
+export const expiryRouter = Router();
 
 function authorized(req: Request): boolean {
   const secret = process.env.INTERNAL_JOBS_SECRET ?? process.env.JOBS_SECRET ?? process.env.CRON_SECRET;
@@ -331,12 +333,14 @@ jobsRouter.post("/run", async (req, res) => {
       pool.query("SELECT 1").then(() => runDueWorkingDayEscalations()),
     ]);
     const accrual = await runMonthlyAccrual(todayInSast().slice(0, 7));
+    const expiry = await runCarryExpiry();
     res.json({
       ok: true,
       mail,
       reminders,
       digest,
       accrual,
+      expiry,
       escalations: {
         hourBased,
         workingDays,
@@ -364,12 +368,14 @@ jobsRouter.post(
         runDueWorkingDayEscalations(),
       ]);
       const accrual = await runMonthlyAccrual(todayInSast().slice(0, 7));
+      const expiry = await runCarryExpiry();
       res.json({
         ok: true,
         mail,
         reminders,
         digest,
         accrual,
+        expiry,
         escalations: { hourBased, workingDays },
       });
     } catch (error) {
@@ -400,6 +406,22 @@ accrualRouter.post("/run", async (req, res) => {
   } catch (error) {
     res.status(500).json({
       error: "Accrual run failed",
+      message: error instanceof Error ? error.message : "Unknown error",
+    });
+  }
+});
+
+expiryRouter.post("/run", async (req, res) => {
+  if (!authorized(req)) {
+    res.status(401).json({ error: "Invalid jobs secret" });
+    return;
+  }
+  try {
+    const result = await runCarryExpiry();
+    res.json({ ok: true, ...result });
+  } catch (error) {
+    res.status(500).json({
+      error: "Expiry run failed",
       message: error instanceof Error ? error.message : "Unknown error",
     });
   }

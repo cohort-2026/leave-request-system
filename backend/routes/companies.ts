@@ -240,7 +240,15 @@ type CompanyUserRow = Pick<
   | "company_id"
 > &
   Partial<
-    Pick<UserRow, "department_id" | "department_name" | "employment_start_date">
+    Pick<
+      UserRow,
+      | "department_id"
+      | "department_name"
+      | "employment_start_date"
+      | "position"
+      | "employee_number"
+      | "deactivated_at"
+    >
   >;
 
 function isPositiveInteger(value: unknown): value is number {
@@ -1721,7 +1729,8 @@ companiesRouter.get(
       `SELECT users.id, users.email, users.role, users.display_name,
               users.status, users.company_name, users.company_id,
               users.department_id, departments.name AS department_name,
-              users.employment_start_date
+              users.employment_start_date, users.position, users.employee_number,
+              users.deactivated_at
        FROM users
        LEFT JOIN departments
          ON departments.id = users.department_id

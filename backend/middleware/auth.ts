@@ -63,6 +63,11 @@ export async function requireAuth(
     return;
   }
 
+  if (user.status === "inactive") {
+    res.status(403).json({ error: "This account is inactive" });
+    return;
+  }
+
   req.user = {
     id: user.id,
     email: user.email,

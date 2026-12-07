@@ -6,6 +6,7 @@ import {
   type AccrualKind,
   type CycleKind,
 } from "./cycles.js";
+import { loadCarryStateForBalances } from "./carryOver.js";
 import { insertBalanceEntry, syncUserCycleBalances } from "./ledger.js";
 import { todayInSast } from "./todayInSast.js";
 
@@ -23,6 +24,8 @@ export type PublicLeaveBalance = {
   cycle: { start: string; end: string } | null;
   accruedToDate: number;
   availableFrom: string | null;
+  carryRemaining: number;
+  carryExpiresOn: string | null;
   totalAllowance: number;
   usedDays: number;
   daysRemaining: number;
@@ -117,7 +120,14 @@ function asIsoDate(value: string | Date | null | undefined): string | null {
   return null;
 }
 
-export function toPublicBalance(row: BalanceRow): PublicLeaveBalance {
+export function toPublicBalance(
+  row: BalanceRow,
+  carry?: {
+    carryRemaining: number;
+    carryExpiresOn: string | null;
+    expiredUnposted: number;
+  },
+): PublicLeaveBalance {
   const entitled = Number(row.entitled_days);
   const taken = Number(row.days_used);
   const pending = Number(row.pending_days ?? 0);
@@ -132,11 +142,12 @@ export function toPublicBalance(row: BalanceRow): PublicLeaveBalance {
     !employmentStart ||
     isEligibleOn(employmentStart, row.eligible_after_months ?? 0, asOf);
   const accruedToDate = Number(row.accrued_days ?? 0);
+  const expiredUnposted = carry?.expiredUnposted ?? 0;
   const available = !hasBalance
     ? null
     : !eligible
       ? 0
-      : roundDays(entitled - taken - pending);
+      : roundDays(entitled - taken - pending - expiredUnposted);
   const cycleStart = asIsoDate(row.cycle_start);
   const cycleEnd = asIsoDate(row.cycle_end);
 
@@ -157,6 +168,8 @@ export function toPublicBalance(row: BalanceRow): PublicLeaveBalance {
         : accruedToDate || entitled
       : 0,
     availableFrom,
+    carryRemaining: carry?.carryRemaining ?? 0,
+    carryExpiresOn: carry?.carryExpiresOn ?? null,
     totalAllowance: eligible ? entitled : 0,
     usedDays: taken,
     daysRemaining: available ?? 0,
@@ -175,7 +188,20 @@ export async function listBalances(
      ORDER BY leave_types.name`,
     [userId, companyId, null, null, asOf],
   );
-  return result.rows.map(toPublicBalance);
+  const carry = await loadCarryStateForBalances(
+    executor,
+    companyId,
+    result.rows
+      .map((row) => row.balance_id)
+      .filter((id): id is number => id != null),
+    asOf,
+  );
+  return result.rows.map((row) =>
+    toPublicBalance(
+      row,
+      row.balance_id ? carry.get(row.balance_id) : undefined,
+    ),
+  );
 }
 
 export async function getBalance(
@@ -201,9 +227,19 @@ export async function getBalance(
   );
   const row = result.rows[0];
   if (!row) return null;
+  const carry = row.balance_id
+    ? (
+        await loadCarryStateForBalances(
+          executor,
+          companyId,
+          [row.balance_id],
+          asOf,
+        )
+      ).get(row.balance_id)
+    : undefined;
 
   return {
-    ...toPublicBalance(row),
+    ...toPublicBalance(row, carry),
     hasBalanceRow: row.balance_id !== null,
   };
 }

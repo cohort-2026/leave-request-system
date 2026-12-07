@@ -34,9 +34,11 @@ import {
   completeTotpReset,
   requestTotpReset,
 } from "../totp-reset/index.js";
+import { isIsoDate } from "../leave/cycles.js";
 import {
   isOnboardingTableMissing,
   onboardWithInvite,
+  previewOnboardingInvite,
 } from "../onboarding/index.js";
 
 export const authRouter = Router();
@@ -123,6 +125,28 @@ authRouter.post("/register", (_req, res) => {
   res.status(400).json({ error: REGISTER_CLOSED });
 });
 
+authRouter.get("/onboard/:token", async (req, res) => {
+  const token = asNonEmptyString(req.params.token);
+  if (!token) {
+    res.status(400).json({ error: ONBOARD_LINK_BAD });
+    return;
+  }
+  try {
+    const preview = await previewOnboardingInvite(token);
+    if (preview === "invalid") {
+      res.status(400).json({ error: ONBOARD_LINK_BAD });
+      return;
+    }
+    res.json(preview);
+  } catch (err: unknown) {
+    if (isOnboardingTableMissing(err)) {
+      res.status(503).json({ error: INVITES_UNAVAILABLE });
+      return;
+    }
+    throw err;
+  }
+});
+
 authRouter.post("/onboard", async (req, res) => {
   const token = asNonEmptyString(req.body?.token);
   const rawEmail = req.body?.email;
@@ -177,6 +201,28 @@ authRouter.post("/onboard", async (req, res) => {
     return;
   }
 
+  const employeeNumberRaw = asNonEmptyString(req.body?.employeeNumber);
+  const positionRaw = asNonEmptyString(req.body?.position);
+  const startRaw = asNonEmptyString(req.body?.employmentStartDate);
+  if (startRaw && !isIsoDate(startRaw)) {
+    res.status(400).json({ error: "Start date must be YYYY-MM-DD" });
+    return;
+  }
+  const departmentIdRaw = req.body?.departmentId;
+  const departmentId =
+    departmentIdRaw === undefined ||
+    departmentIdRaw === null ||
+    departmentIdRaw === ""
+      ? null
+      : Number(departmentIdRaw);
+  if (
+    departmentId !== null &&
+    (!Number.isInteger(departmentId) || departmentId <= 0)
+  ) {
+    res.status(400).json({ error: "Department must belong to this company" });
+    return;
+  }
+
   try {
     const hash = await bcrypt.hash(password, 10);
     const user = await onboardWithInvite({
@@ -184,9 +230,17 @@ authRouter.post("/onboard", async (req, res) => {
       email: email.toLowerCase(),
       passwordHash: hash,
       displayName,
+      employeeNumber: employeeNumberRaw,
+      departmentId,
+      position: positionRaw,
+      employmentStartDate: startRaw,
     });
     if (user === "invalid") {
       res.status(400).json({ error: ONBOARD_LINK_BAD });
+      return;
+    }
+    if (user === "bad_department") {
+      res.status(400).json({ error: "Department must belong to this company" });
       return;
     }
 
@@ -276,6 +330,10 @@ authRouter.post("/login", async (req, res) => {
 
   if (user.status === "pending_verification") {
     res.status(403).json({ error: EMAIL_NOT_VERIFIED });
+    return;
+  }
+  if (user.status === "inactive") {
+    res.status(403).json({ error: "This account is inactive" });
     return;
   }
 
