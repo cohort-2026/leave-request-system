@@ -8,11 +8,6 @@ import {
 } from "../auth/mockOidc.js";
 import { appOrigin } from "../mail/config.js";
 import { requireAuth, requireRole } from "../middleware/auth.js";
-import {
-  SESSION_COOKIE,
-  sessionCookieOptions,
-  signSessionToken,
-} from "../session.js";
 import { requireCompanyId } from "../tenancy.js";
 import { decryptSecret, encryptSecret } from "../totp/encrypt.js";
 
@@ -414,8 +409,8 @@ authSsoRouter.get("/sso/callback", async (req, res) => {
       return;
     }
 
-    const userResult = await pool.query<{ id: number; status: string }>(
-      `SELECT id, status
+    const userResult = await pool.query<{ status: string }>(
+      `SELECT status
        FROM users
        WHERE LOWER(email) = $1
          AND company_id = $2
@@ -432,9 +427,10 @@ authSsoRouter.get("/sso/callback", async (req, res) => {
       return;
     }
 
-    const token = signSessionToken(user.id);
-    res.cookie(SESSION_COOKIE, token, sessionCookieOptions);
-    res.redirect(new URL("/", appOrigin()).toString());
+    const loginUrl = new URL("/login", appOrigin());
+    loginUrl.searchParams.set("mockSso", "verified");
+    loginUrl.searchParams.set("email", email);
+    res.redirect(loginUrl.toString());
   } catch (err) {
     if (handleSsoError(err, res)) return;
     throw err;

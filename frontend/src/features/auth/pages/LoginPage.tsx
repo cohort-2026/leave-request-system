@@ -33,7 +33,11 @@ export function LoginPage() {
       (location.state as { passwordReset?: unknown } | null)?.passwordReset,
     ),
   )
-  const [email, setEmail] = useState('')
+  const loginParams = new URLSearchParams(location.search)
+  const mockSsoComplete = loginParams.get('mockSso') === 'verified'
+  const [email, setEmail] = useState(
+    () => (mockSsoComplete ? loginParams.get('email') ?? '' : ''),
+  )
   const [ssoIdentifier, setSsoIdentifier] = useState('')
   const [password, setPassword] = useState('')
   const [code, setCode] = useState('')
@@ -270,6 +274,12 @@ export function LoginPage() {
         <Alert tone="success">Password updated. You can sign in.</Alert>
       ) : null}
       {formError ? <Alert tone="error">{formError}</Alert> : null}
+      {step === 'password' && mockSsoComplete ? (
+        <Alert>
+          Simulated identity check complete. Enter your password to continue;
+          the usual authenticator step still applies.
+        </Alert>
+      ) : null}
 
       <Card className="gap-0 border-border/70 bg-muted/50 py-0 shadow-none ring-0">
         <CardContent className="px-4 py-3">
@@ -281,7 +291,7 @@ export function LoginPage() {
 
       {step === 'password' ? (
         <>
-          {SHOW_SSO_LOGIN ? (
+          {SHOW_SSO_LOGIN && !mockSsoComplete ? (
             <>
               <div className="grid gap-1">
                 <p className="m-0 text-sm font-medium">Simulated sign-in</p>
