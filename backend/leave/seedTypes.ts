@@ -12,6 +12,9 @@ export const DEFAULT_LEAVE_TYPES = [
     defaultDays: 15,
     hasBalance: true,
     cycleMonths: 12,
+    cycleKind: "calendar",
+    accrual: "upfront",
+    eligibleAfterMonths: 0,
     colour: "violet",
     allowBackdate: false,
     requiresDocumentAfterDays: null,
@@ -19,9 +22,12 @@ export const DEFAULT_LEAVE_TYPES = [
   },
   {
     name: "Sick",
-    defaultDays: 10,
+    defaultDays: 30,
     hasBalance: true,
     cycleMonths: 36,
+    cycleKind: "months_36",
+    accrual: "upfront",
+    eligibleAfterMonths: 0,
     colour: "rose",
     allowBackdate: true,
     requiresDocumentAfterDays: 2,
@@ -32,6 +38,9 @@ export const DEFAULT_LEAVE_TYPES = [
     defaultDays: 3,
     hasBalance: true,
     cycleMonths: 12,
+    cycleKind: "calendar",
+    accrual: "upfront",
+    eligibleAfterMonths: 4,
     colour: "amber",
     allowBackdate: true,
     requiresDocumentAfterDays: null,
@@ -43,6 +52,9 @@ export const DEFAULT_LEAVE_TYPES = [
     hasBalance: false,
     cycleMonths: null,
     colour: "slate",
+    cycleKind: "calendar",
+    accrual: "upfront",
+    eligibleAfterMonths: 0,
     allowBackdate: false,
     requiresDocumentAfterDays: null,
     ignoresBlocks: false,
@@ -52,6 +64,9 @@ export const DEFAULT_LEAVE_TYPES = [
     defaultDays: 5,
     hasBalance: true,
     cycleMonths: 12,
+    cycleKind: "calendar",
+    accrual: "upfront",
+    eligibleAfterMonths: 0,
     colour: "sky",
     allowBackdate: false,
     requiresDocumentAfterDays: null,
@@ -69,12 +84,17 @@ const INSERT_COLUMNS = `company_id,
     is_active,
     allow_backdate,
     requires_document_after_days,
-    ignores_blocks`;
+    ignores_blocks,
+    cycle_kind,
+    accrual,
+    eligible_after_months`;
 
 const FROM_DEFAULTS = `UNNEST($1::text[], $2::int[], $3::boolean[], $4::int[],
-                   $5::boolean[], $6::int[], $7::text[], $8::boolean[])
+                   $5::boolean[], $6::int[], $7::text[], $8::boolean[],
+                   $9::text[], $10::text[], $11::int[])
      AS lt(name, default_days, allow_backdate, requires_document_after_days,
-           has_balance, cycle_months, colour, ignores_blocks)`;
+           has_balance, cycle_months, colour, ignores_blocks,
+           cycle_kind, accrual, eligible_after_months)`;
 
 function defaultTypeParams(): [
   string[],
@@ -85,6 +105,9 @@ function defaultTypeParams(): [
   Array<number | null>,
   string[],
   boolean[],
+  string[],
+  string[],
+  number[],
 ] {
   return [
     DEFAULT_LEAVE_TYPES.map((type) => type.name),
@@ -95,6 +118,9 @@ function defaultTypeParams(): [
     DEFAULT_LEAVE_TYPES.map((type) => type.cycleMonths),
     DEFAULT_LEAVE_TYPES.map((type) => type.colour),
     DEFAULT_LEAVE_TYPES.map((type) => type.ignoresBlocks),
+    DEFAULT_LEAVE_TYPES.map((type) => type.cycleKind),
+    DEFAULT_LEAVE_TYPES.map((type) => type.accrual),
+    DEFAULT_LEAVE_TYPES.map((type) => type.eligibleAfterMonths),
   ];
 }
 
@@ -111,13 +137,16 @@ export async function seedDefaultLeaveTypes(
     cycleMonths,
     colours,
     ignoresBlocks,
+    cycleKinds,
+    accruals,
+    eligibleAfterMonths,
   ] = defaultTypeParams();
   await executor.query(
     `INSERT INTO leave_types (
        ${INSERT_COLUMNS}
      )
      SELECT
-       $9,
+       $12,
        lt.name,
        lt.default_days,
        lt.has_balance,
@@ -127,7 +156,10 @@ export async function seedDefaultLeaveTypes(
        true,
        lt.allow_backdate,
        lt.requires_document_after_days,
-       lt.ignores_blocks
+       lt.ignores_blocks,
+       lt.cycle_kind,
+       lt.accrual,
+       lt.eligible_after_months
      FROM ${FROM_DEFAULTS}
      ON CONFLICT (company_id, name) DO NOTHING`,
     [
@@ -139,6 +171,9 @@ export async function seedDefaultLeaveTypes(
       cycleMonths,
       colours,
       ignoresBlocks,
+      cycleKinds,
+      accruals,
+      eligibleAfterMonths,
       companyId,
     ],
   );
@@ -156,6 +191,9 @@ export async function backfillDefaultLeaveTypes(
     cycleMonths,
     colours,
     ignoresBlocks,
+    cycleKinds,
+    accruals,
+    eligibleAfterMonths,
   ] = defaultTypeParams();
   await executor.query(
     `INSERT INTO leave_types (
@@ -172,7 +210,10 @@ export async function backfillDefaultLeaveTypes(
        true,
        lt.allow_backdate,
        lt.requires_document_after_days,
-       lt.ignores_blocks
+       lt.ignores_blocks,
+       lt.cycle_kind,
+       lt.accrual,
+       lt.eligible_after_months
      FROM companies
      CROSS JOIN ${FROM_DEFAULTS}
      ON CONFLICT (company_id, name) DO NOTHING`,
@@ -185,6 +226,9 @@ export async function backfillDefaultLeaveTypes(
       cycleMonths,
       colours,
       ignoresBlocks,
+      cycleKinds,
+      accruals,
+      eligibleAfterMonths,
     ],
   );
 }

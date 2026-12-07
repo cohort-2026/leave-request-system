@@ -3,6 +3,14 @@ import bcrypt from "bcrypt";
 import multer from "multer";
 import { PLAN_COMING_SOON } from "../billing/catalog.js";
 import {
+  applyDepartmentRoster,
+  isDepartmentNameConflict,
+  parseMemberIds,
+  parseOptionalManagerId,
+  toPublicDepartment,
+  type DepartmentRow,
+} from "../companies/departments.js";
+import {
   completePaidSignup,
   createSignupCheckout,
   isCompaniesTableMissing,
@@ -221,14 +229,6 @@ function isValidTimeoutHours(value: unknown): value is number {
   );
 }
 
-type DepartmentRow = {
-  id: number;
-  name: string;
-  manager_id: number | null;
-  manager_name: string | null;
-  max_off: number | null;
-};
-
 type CompanyUserRow = Pick<
   UserRow,
   | "id"
@@ -239,31 +239,12 @@ type CompanyUserRow = Pick<
   | "company_name"
   | "company_id"
 > &
-  Partial<Pick<UserRow, "department_id" | "department_name">>;
+  Partial<
+    Pick<UserRow, "department_id" | "department_name" | "employment_start_date">
+  >;
 
 function isPositiveInteger(value: unknown): value is number {
   return typeof value === "number" && Number.isInteger(value) && value > 0;
-}
-
-function toPublicDepartment(row: DepartmentRow) {
-  return {
-    id: row.id,
-    name: row.name,
-    managerId: row.manager_id,
-    managerName: row.manager_name,
-    maxOff: row.max_off,
-  };
-}
-
-function isDepartmentNameConflict(err: unknown): boolean {
-  return (
-    typeof err === "object" &&
-    err !== null &&
-    "code" in err &&
-    err.code === "23505" &&
-    "constraint" in err &&
-    err.constraint === "departments_company_id_name_unique_idx"
-  );
 }
 
 const WORKING_DAY_FIELDS = [
@@ -532,15 +513,42 @@ companiesRouter.post(
       return;
     }
 
+    const managerId = parseOptionalManagerId(req.body?.managerId);
+    if (managerId === undefined) {
+      res.status(400).json({ error: "Invalid manager id" });
+      return;
+    }
+    const memberIds = parseMemberIds(req.body?.memberIds);
+    if (memberIds === undefined) {
+      res.status(400).json({ error: "memberIds must be an array of user ids" });
+      return;
+    }
+
+    const client = await pool.connect();
     try {
-      const result = await pool.query<DepartmentRow>(
+      await client.query("BEGIN");
+      const result = await client.query<DepartmentRow>(
         `INSERT INTO departments (company_id, name)
          VALUES ($1, $2)
          RETURNING id, name, manager_id, NULL::text AS manager_name, max_off`,
         [companyId, name],
       );
-      res.status(201).json(toPublicDepartment(result.rows[0]));
+      const created = result.rows[0];
+      const roster = await applyDepartmentRoster(client, {
+        companyId,
+        departmentId: created.id,
+        managerId,
+        memberIds,
+      });
+      if (roster.ok === false) {
+        await client.query("ROLLBACK");
+        res.status(roster.status).json({ error: roster.error });
+        return;
+      }
+      await client.query("COMMIT");
+      res.status(201).json(toPublicDepartment(roster.department));
     } catch (error: unknown) {
+      await client.query("ROLLBACK");
       if (isDepartmentNameConflict(error)) {
         res.status(409).json({
           error: "A department with this name already exists",
@@ -548,6 +556,8 @@ companiesRouter.post(
         return;
       }
       throw error;
+    } finally {
+      client.release();
     }
   },
 );
@@ -618,6 +628,67 @@ companiesRouter.patch(
 
       await client.query("COMMIT");
       res.json(toPublicDepartment(updated.rows[0]));
+    } catch (error: unknown) {
+      await client.query("ROLLBACK");
+      throw error;
+    } finally {
+      client.release();
+    }
+  },
+);
+
+companiesRouter.patch(
+  "/current/departments/:id/roster",
+  requireAuth,
+  requireRole("company_admin"),
+  async (req, res) => {
+    const companyId = requireCompanyId(req.user, res);
+    if (companyId === null) {
+      return;
+    }
+
+    const departmentId = Number(req.params.id);
+    if (!isPositiveInteger(departmentId)) {
+      res.status(400).json({ error: "Invalid department id" });
+      return;
+    }
+
+    if (
+      typeof req.body !== "object" ||
+      req.body === null ||
+      !Object.prototype.hasOwnProperty.call(req.body, "memberIds")
+    ) {
+      res.status(400).json({ error: "memberIds is required" });
+      return;
+    }
+
+    const managerId = parseOptionalManagerId(req.body.managerId);
+    if (managerId === undefined) {
+      res.status(400).json({ error: "Invalid manager id" });
+      return;
+    }
+    const memberIds = parseMemberIds(req.body.memberIds);
+    if (memberIds === undefined) {
+      res.status(400).json({ error: "memberIds must be an array of user ids" });
+      return;
+    }
+
+    const client = await pool.connect();
+    try {
+      await client.query("BEGIN");
+      const roster = await applyDepartmentRoster(client, {
+        companyId,
+        departmentId,
+        managerId,
+        memberIds,
+      });
+      if (roster.ok === false) {
+        await client.query("ROLLBACK");
+        res.status(roster.status).json({ error: roster.error });
+        return;
+      }
+      await client.query("COMMIT");
+      res.json(toPublicDepartment(roster.department));
     } catch (error: unknown) {
       await client.query("ROLLBACK");
       throw error;
@@ -1649,7 +1720,8 @@ companiesRouter.get(
     const result = await pool.query<CompanyUserRow>(
       `SELECT users.id, users.email, users.role, users.display_name,
               users.status, users.company_name, users.company_id,
-              users.department_id, departments.name AS department_name
+              users.department_id, departments.name AS department_name,
+              users.employment_start_date
        FROM users
        LEFT JOIN departments
          ON departments.id = users.department_id

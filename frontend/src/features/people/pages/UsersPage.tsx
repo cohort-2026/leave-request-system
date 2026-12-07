@@ -4,9 +4,10 @@ import { Search, Users } from 'lucide-react'
 import { PageShell } from '../../../app/layouts/PageShell'
 import { useAuth } from '../../../app/providers/useAuth'
 import { Alert } from '../../../shared/components'
-import { adminUserPath } from '../../../shared/constants/paths'
+import { adminUserPath, paths } from '../../../shared/constants/paths'
 import { ApiError } from '../../../services/api'
 import { roleLabel, type AccountStatus } from '../../../shared/types/session'
+import { fetchEligibleLeaveEmployees } from '../../leave/leaveApi'
 import { Avatar, AvatarFallback } from '@/components/ui/avatar'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -51,6 +52,8 @@ function getInitials(name: string, email: string): string {
 
 export function UsersPage() {
   const { session } = useAuth()
+  const actorId = session?.id
+  const actorRole = session?.role
   const [people, setPeople] = useState<PublicUser[]>([])
   const [searchQuery, setSearchQuery] = useState('')
   const [loading, setLoading] = useState(true)
@@ -58,9 +61,21 @@ export function UsersPage() {
   const [savingUserId, setSavingUserId] = useState<number | null>(null)
 
   useEffect(() => {
+    if (!actorId || !actorRole) return
     let cancelled = false
 
-    listCompanyUsers()
+    const users =
+      actorRole === 'manager'
+        ? fetchEligibleLeaveEmployees().then((employees) =>
+            employees.map((employee) => ({
+              ...employee,
+              status: 'active' as const,
+              companyName: null,
+            })),
+          )
+        : listCompanyUsers()
+
+    users
       .then((users) => {
         if (!cancelled) setPeople(users)
       })
@@ -80,7 +95,7 @@ export function UsersPage() {
     return () => {
       cancelled = true
     }
-  }, [])
+  }, [actorId, actorRole])
 
   const filteredPeople = useMemo(() => {
     const query = searchQuery.trim().toLowerCase()
@@ -113,11 +128,16 @@ export function UsersPage() {
   }
 
   return (
-    <PageShell title="People" eyebrow="Company admin">
+    <PageShell
+      title="People"
+      eyebrow={session?.role === 'manager' ? 'Your department' : 'Company admin'}
+    >
       <div className="space-y-6">
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
           <p className="text-sm text-muted-foreground">
-            Manage team members, departments, and access roles across your organisation.
+            {actorRole === 'manager'
+              ? 'Book leave for staff in your department.'
+              : 'Manage team members, departments, and access roles across your organisation.'}
           </p>
           <div className="relative w-full sm:w-72">
             <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
@@ -181,7 +201,9 @@ export function UsersPage() {
                 {filteredPeople.map((person) => {
                   const isSelf = session?.id === person.id
                   const canEditRole =
-                    !isSelf && isAssignableRole(person.role)
+                    actorRole === 'company_admin' &&
+                    !isSelf &&
+                    isAssignableRole(person.role)
                   const isSaving = savingUserId === person.id
 
                   return (
@@ -194,12 +216,18 @@ export function UsersPage() {
                             </AvatarFallback>
                           </Avatar>
                           <div className="min-w-0">
-                            <Link
-                              to={adminUserPath(String(person.id))}
-                              className="block truncate font-medium text-foreground hover:underline"
-                            >
-                              {person.displayName.trim() || person.email}
-                            </Link>
+                            {actorRole === 'company_admin' ? (
+                              <Link
+                                to={adminUserPath(String(person.id))}
+                                className="block truncate font-medium text-foreground hover:underline"
+                              >
+                                {person.displayName.trim() || person.email}
+                              </Link>
+                            ) : (
+                              <span className="block truncate font-medium text-foreground">
+                                {person.displayName.trim() || person.email}
+                              </span>
+                            )}
                             <span className="block truncate text-xs text-muted-foreground">
                               {person.email}
                             </span>
@@ -251,11 +279,24 @@ export function UsersPage() {
                       </TableCell>
 
                       <TableCell className="pr-4 text-right">
-                        <Button asChild variant="ghost" size="sm">
-                          <Link to={adminUserPath(String(person.id))}>
-                            Manage
-                          </Link>
-                        </Button>
+                        <div className="flex flex-wrap justify-end gap-1">
+                          {person.role === 'staff' ||
+                          (actorRole === 'company_admin' &&
+                            person.role === 'manager') ? (
+                            <Button asChild variant="outline" size="sm">
+                              <Link to={`${paths.leaveNew}?for=${person.id}`}>
+                                Book leave
+                              </Link>
+                            </Button>
+                          ) : null}
+                          {actorRole === 'company_admin' ? (
+                            <Button asChild variant="ghost" size="sm">
+                              <Link to={adminUserPath(String(person.id))}>
+                                Manage
+                              </Link>
+                            </Button>
+                          ) : null}
+                        </div>
                       </TableCell>
                     </TableRow>
                   )

@@ -7,6 +7,7 @@ import {
 } from "../billing/catalog.js";
 import { pool } from "../db.js";
 import { grantDefaultBalances } from "../leave/balances.js";
+import { todayInSast } from "../leave/todayInSast.js";
 import { seedDefaultLeaveTypes } from "../leave/seedTypes.js";
 import { ensureZaHolidaysForCompany } from "../leave/seedZaHolidays.js";
 import type { UserRow } from "../session.js";
@@ -414,16 +415,19 @@ export async function completePaidSignup(
 
     const insertedUser = await client.query<UserRow>(
       `INSERT INTO users (
-         email, password_hash, role, status, display_name, company_name, company_id
+         email, password_hash, role, status, display_name, company_name, company_id,
+         employment_start_date
        )
-       VALUES ($1, $2, 'company_admin', 'pending_verification', $3, $4, $5)
-       RETURNING id, email, role, display_name, status, company_name, company_id`,
+       VALUES ($1, $2, 'company_admin', 'pending_verification', $3, $4, $5, $6::date)
+       RETURNING id, email, role, display_name, status, company_name, company_id,
+         employment_start_date`,
       [
         checkout.email,
         checkout.password_hash,
         checkout.display_name,
         company.name,
         company.id,
+        todayInSast(),
       ],
     );
     await grantDefaultBalances(insertedUser.rows[0].id, company.id, client);

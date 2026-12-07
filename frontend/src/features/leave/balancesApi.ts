@@ -108,9 +108,15 @@ export function mapLeaveBalance(
   }
 }
 
-export async function getLeaveBalances(): Promise<LeaveBalance[]> {
+export async function getLeaveBalances(
+  employeeUserId?: number,
+): Promise<LeaveBalance[]> {
+  const query =
+    employeeUserId === undefined
+      ? ''
+      : `?employeeUserId=${encodeURIComponent(String(employeeUserId))}`
   const body = await apiRequest<LeaveBalance[] | LeaveBalancesResponse>(
-    '/api/leave/balances',
+    `/api/leave/balances${query}`,
   )
   const list = Array.isArray(body) ? body : body.balances ?? []
   return list.map(mapLeaveBalance).filter((row) => row.leaveType.length > 0)

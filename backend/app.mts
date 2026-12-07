@@ -24,7 +24,9 @@ import { escalationsRouter } from "./routes/escalations.js";
 import { platformRouter } from "./routes/platform.js";
 import { delegationsRouter } from "./routes/delegations.js";
 import { notificationsRouter } from "./routes/notifications.js";
-import { jobsRouter } from "./routes/jobs.js";
+import { accrualRouter, jobsRouter } from "./routes/jobs.js";
+import { balancesRouter } from "./routes/balances.js";
+import { reportsRouter } from "./routes/reports.js";
 
 const app = express();
 
@@ -61,6 +63,9 @@ app.use("/api/dev", escalationsRouter);
 app.use("/api/platform", platformRouter);
 app.use("/api/notifications", notificationsRouter);
 app.use("/api/internal/jobs", jobsRouter);
+app.use("/api/internal/accrual", accrualRouter);
+app.use("/api/balances", balancesRouter);
+app.use("/api/reports", reportsRouter);
 
 app.use(
   (

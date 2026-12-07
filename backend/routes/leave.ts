@@ -771,6 +771,71 @@ async function canDownloadSupportingFile(
 }
 
 leaveRouter.get(
+  "/eligible-employees",
+  requireAuth,
+  requireRole("manager", "company_admin"),
+  async (req, res) => {
+    const companyId = requireCompanyId(req.user, res);
+    if (companyId === null) return;
+
+    const result = await pool.query<{
+      id: number;
+      email: string;
+      display_name: string | null;
+      role: "staff" | "manager";
+      department_id: number | null;
+      department_name: string | null;
+    }>(
+      `SELECT users.id, users.email, users.display_name, users.role,
+              users.department_id, departments.name AS department_name
+       FROM users
+       LEFT JOIN departments
+         ON departments.id = users.department_id
+        AND departments.company_id = users.company_id
+       WHERE users.company_id = $1
+         AND users.status = 'active'
+         AND users.id <> $3
+         AND (
+           ($2 = 'company_admin' AND users.role IN ('staff', 'manager'))
+           OR (
+             $2 = 'manager'
+             AND users.role = 'staff'
+             AND (
+               (
+                 users.department_id IS NOT NULL
+                 AND users.department_id = (
+                   SELECT actor.department_id
+                   FROM users AS actor
+                   WHERE actor.id = $3
+                     AND actor.company_id = $1
+                 )
+               )
+               OR users.department_id IN (
+                 SELECT departments.id
+                 FROM departments
+                 WHERE departments.company_id = $1
+                   AND departments.manager_id = $3
+               )
+             )
+           )
+         )
+       ORDER BY LOWER(COALESCE(users.display_name, users.email)), users.id`,
+      [companyId, req.user!.role, req.user!.id],
+    );
+    res.json({
+      employees: result.rows.map((employee) => ({
+        id: employee.id,
+        email: employee.email,
+        displayName: employee.display_name ?? employee.email,
+        role: employee.role,
+        departmentId: employee.department_id,
+        departmentName: employee.department_name,
+      })),
+    });
+  },
+);
+
+leaveRouter.get(
   "/preview",
   requireAuth,
   requireRole("staff", "manager", "company_admin"),
@@ -1265,6 +1330,7 @@ leaveRouter.post(
             leaveTypeId,
             workingDaysCount,
             client,
+            startDate,
           );
           if (!applied) {
             throw new LeaveRequestError(
@@ -1888,8 +1954,22 @@ leaveRouter.get(
       return;
     }
 
-    const balances = await listBalances(req.user!.id, companyId);
-    res.json({ balances });
+    try {
+      const employee = await resolveLeaveEmployee(
+        req.user!,
+        companyId,
+        req.query.employeeUserId,
+        pool,
+      );
+      const balances = await listBalances(employee.id, companyId);
+      res.json({ balances });
+    } catch (error) {
+      if (error instanceof LeaveRequestError) {
+        res.status(error.status).json({ error: error.message, ...error.body });
+        return;
+      }
+      throw error;
+    }
   },
 );
 
@@ -2876,6 +2956,7 @@ leaveRouter.post(
           request.leave_type_id,
           workingDaysCount,
           client,
+          request.start_date,
         );
         if (!restored) {
           throw new LeaveRequestError(
@@ -3139,6 +3220,7 @@ leaveRouter.post(
           request.leave_type_id,
           Number(request.working_days_count),
           client,
+          request.start_date,
         );
         if (!applied) {
           throw new LeaveRequestError(

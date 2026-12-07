@@ -39,6 +39,7 @@ psql "$DATABASE_URL" -f sql/033_notifications.sql
 psql "$DATABASE_URL" -f sql/034_reports.sql
 psql "$DATABASE_URL" -f sql/035_leave_on_behalf.sql
 psql "$DATABASE_URL" -f sql/036_s10_approval_step_backfill.sql
+psql "$DATABASE_URL" -f sql/037_cycles_accrual.sql
 ```
 
 `003_login_totp.sql` adds login challenges, encrypted TOTP secrets, and hashed recovery codes. It also drops `login_otp_tokens` if that table exists from an earlier emailed-OTP experiment.
@@ -118,6 +119,8 @@ psql "$DATABASE_URL" -f sql/036_s10_approval_step_backfill.sql
 `035_leave_on_behalf.sql` (issue #334; ticket file name `031_leave_on_behalf.sql`) adds `leave_requests.submitted_by_user_id` (the actor who booked the leave; `employee_user_id` remains the person the leave is for). Existing rows are backfilled to `employee_user_id`. Deleting the actor sets the column to null and leaves the request in place.
 
 `036_s10_approval_step_backfill.sql` (issue #280) inserts a pending manager `leave_approval_steps` row for existing `pending` requests that already have a reviewer, so the S10 chain can advance those requests without a duplicate SQL number (035 is leave-on-behalf).
+
+`037_cycles_accrual.sql` (issue #362; ticket file name `030_cycles_accrual.sql`) adds `users.employment_start_date` (backfilled from `created_at` in SAST), leave-type cycle policy (`cycle_kind`, `accrual`, `eligible_after_months`), one `leave_balances` row per cycle (`cycle_start` / `cycle_end`, unique on user + type + cycle start), and append-only `leave_balance_entries` (`days` NUMERIC(5,2) so monthly accrual can store 1.25). Existing balances get the current cycle window and a `grant` ledger row for a non-zero entitlement. Accrual months are unique per balance so the daily job can post a month once.
 
 ## Demo password
 
