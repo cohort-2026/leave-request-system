@@ -2,7 +2,11 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
 process.env.DATABASE_URL ??= "postgres://localhost/home-tests";
-const { currentWeekRange, toHomeWaitingRequest } = await import("./home.js");
+const {
+  currentWeekRange,
+  toHomeHrWaitingRequest,
+  toHomeWaitingRequest,
+} = await import("./home.js");
 
 describe("currentWeekRange", () => {
   it("returns Monday through Sunday for dates in the middle of a week", () => {
@@ -71,6 +75,29 @@ describe("toHomeWaitingRequest", () => {
         clashCount: 3,
         supportingFileName: "doctor-note.pdf",
         documentRequired: false,
+      },
+    );
+  });
+});
+
+describe("toHomeHrWaitingRequest", () => {
+  it("maps a pending HR request into the home briefing shape", () => {
+    assert.deepEqual(
+      toHomeHrWaitingRequest({
+        id: 21,
+        employee_name: "A staff member",
+        leave_type: "Annual",
+        start_date: "2026-12-10",
+        end_date: "2026-12-11",
+        working_days_count: "2",
+      }),
+      {
+        id: "21",
+        employeeName: "A staff member",
+        leaveType: "Annual",
+        startDate: "2026-12-10",
+        endDate: "2026-12-11",
+        workingDays: 2,
       },
     );
   });
