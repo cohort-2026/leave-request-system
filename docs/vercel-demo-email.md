@@ -48,6 +48,8 @@ remove the variable afterward.
 `NODE_ENV=production`. Leave both `ALLOW_MOCK_SSO` and the frontend
 `VITE_ALLOW_MOCK_SSO` unset until a real Itthynk identity provider is
 configured. The login page hides the SSO box unless `VITE_ALLOW_MOCK_SSO=true`.
+When the mock is on, it only verifies the work email and returns to password
+login; it does not set a session or skip TOTP.
 
 The repository root is configured as one Vercel project with two services:
 `frontend` (Vite) and `backend` (Node.js container running Express). In
