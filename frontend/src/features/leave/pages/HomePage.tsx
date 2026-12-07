@@ -608,6 +608,7 @@ function LiabilityCard({ briefing }: { briefing: HomeSummary }) {
 }
 
 function HrBriefing({ briefing }: { briefing: HomeSummary }) {
+  const waitingForHr = briefing.waitingForHr
   const sickPatternAlerts = briefing.sickPatternAlerts ?? []
   return (
     <div className="grid gap-4 lg:grid-cols-[minmax(0,1.2fr)_minmax(18rem,0.8fr)]">
@@ -625,6 +626,54 @@ function HrBriefing({ briefing }: { briefing: HomeSummary }) {
         </CardContent>
       </Card>
       <div className="grid content-start gap-4">
+        <Card>
+          <CardHeader>
+            <CardTitle>Approvals waiting</CardTitle>
+            <CardDescription>Requests awaiting HR review</CardDescription>
+          </CardHeader>
+          <CardContent className="grid gap-4">
+            {waitingForHr === undefined ? (
+              <EmptyMessage>HR approval details are not available yet.</EmptyMessage>
+            ) : waitingForHr.length === 0 ? (
+              <EmptyMessage>There are no requests awaiting HR review.</EmptyMessage>
+            ) : (
+              <ItemGroup>
+                {waitingForHr.map((request) => (
+                  <Item
+                    key={String(request.id)}
+                    variant="outline"
+                    className="items-start sm:flex-nowrap"
+                  >
+                    <ItemContent>
+                      <ItemTitle>{request.employeeName}</ItemTitle>
+                      <ItemDescription>
+                        {request.leaveType} ·{' '}
+                        {dateRange(request.startDate, request.endDate)}
+                      </ItemDescription>
+                      <Badge variant="secondary">
+                        {request.workingDays}{' '}
+                        {request.workingDays === 1 ? 'working day' : 'working days'}
+                      </Badge>
+                    </ItemContent>
+                    <ItemActions>
+                      <Button asChild size="sm" variant="outline">
+                        <Link to={teamReviewPath(String(request.id))}>
+                          Review
+                        </Link>
+                      </Button>
+                    </ItemActions>
+                  </Item>
+                ))}
+              </ItemGroup>
+            )}
+            <Link
+              to={paths.teamQueue}
+              className="text-sm font-medium text-primary underline-offset-4 hover:underline"
+            >
+              View all approvals
+            </Link>
+          </CardContent>
+        </Card>
         <Card>
           <CardHeader>
             <CardTitle>Sick pattern alerts</CardTitle>
@@ -685,10 +734,10 @@ export function HomePage() {
       try {
         setLoading(true)
         setError(null)
-        const [balanceData, briefingResult] = await Promise.all([
-          getLeaveBalances(),
-          fetchHomeBriefing(),
-        ])
+        const briefingResult = await fetchHomeBriefing()
+        const balanceData = briefingResult.data
+          ? briefingResult.data.balances
+          : await getLeaveBalances()
         if (cancelled) return
         setBalances(balanceData)
         setBriefing(briefingResult.data)
