@@ -416,6 +416,11 @@ export function TeamReviewPage() {
                   <p className="truncate text-sm text-muted-foreground">
                     {request.leaveType}
                   </p>
+                  {request.sickPatternAlert ? (
+                    <Badge variant="destructive" className="mt-2">
+                      Sick pattern: {request.sickPatternCount} requests in 8 weeks
+                    </Badge>
+                  ) : null}
                 </div>
                 <StatusPill status={request.status} />
               </div>

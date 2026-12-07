@@ -274,6 +274,8 @@ export type TeamQueueItem = {
   waitingWorkingDays?: number
   escalationDue?: boolean
   currentStepKind?: 'manager' | 'hr' | null
+  sickPatternCount?: number
+  sickPatternAlert?: boolean
 }
 
 export type ApprovalStep = {

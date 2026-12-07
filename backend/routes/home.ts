@@ -68,6 +68,12 @@ type LiabilityRow = {
   liability_zar: string | null;
 };
 
+type SickPatternRow = {
+  id: number;
+  display_name: string;
+  sick_count: number | string;
+};
+
 function addDays(date: string, days: number): string {
   const result = new Date(`${date}T00:00:00.000Z`);
   result.setUTCDate(result.getUTCDate() + days);
@@ -444,6 +450,43 @@ async function loadCompanyLiability(companyId: number): Promise<{
   };
 }
 
+async function loadSickPatternAlerts(
+  companyId: number,
+  today: string,
+): Promise<Array<{ id: string; employeeName: string; sickCount: number }>> {
+  const windowStart = new Date(`${today}T00:00:00.000Z`);
+  windowStart.setUTCDate(windowStart.getUTCDate() - 56);
+  const windowStartText = windowStart.toISOString().slice(0, 10);
+  const result = await pool.query<SickPatternRow>(
+    `SELECT
+       employee.id,
+       COALESCE(NULLIF(BTRIM(employee.display_name), ''), employee.email)
+         AS display_name,
+       COUNT(request.id)::INT AS sick_count
+     FROM leave_requests AS request
+     JOIN users AS employee
+       ON employee.id = request.employee_user_id
+      AND employee.company_id = request.company_id
+     JOIN leave_types AS type
+       ON type.id = request.leave_type_id
+      AND type.company_id = request.company_id
+     WHERE request.company_id = $1
+       AND LOWER(BTRIM(type.name)) = 'sick'
+       AND request.status IN ('pending', 'pending_hr', 'approved')
+       AND request.start_date >= $2::DATE
+       AND request.start_date <= $3::DATE
+     GROUP BY employee.id, employee.display_name, employee.email
+     HAVING COUNT(request.id) > 2
+     ORDER BY COUNT(request.id) DESC, display_name, employee.id`,
+    [companyId, windowStartText, today],
+  );
+  return result.rows.map((row) => ({
+    id: String(row.id),
+    employeeName: row.display_name,
+    sickCount: Number(row.sick_count),
+  }));
+}
+
 homeRouter.get(
   "/",
   requireAuth,
@@ -556,14 +599,16 @@ homeRouter.get(
       return;
     }
 
-    const [companyAwayToday, liability] = await Promise.all([
+    const [companyAwayToday, liability, sickPatternAlerts] = await Promise.all([
       loadAwayPeople(companyId, actor.id, actor.role, today, today),
       loadCompanyLiability(companyId),
+      loadSickPatternAlerts(companyId, today),
     ]);
     res.json({
       ...shared,
       companyAwayToday: companyAwayToday.map(toAwayPerson),
       liability,
+      sickPatternAlerts,
     });
   },
 );
