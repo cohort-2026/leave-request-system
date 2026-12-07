@@ -34,6 +34,7 @@ export const paths = {
   adminOnboarding: '/admin/onboarding',
   adminBranding: '/admin/branding',
   adminSso: '/admin/sso',
+  adminReports: '/admin/reports',
   platform: '/platform',
   platformNewCompany: '/platform/companies/new',
 } as const
