@@ -200,6 +200,14 @@ function BalanceCard({ balance }: { balance: LeaveBalance }) {
           <Stat label="Taken" value={formatDays(balance.taken)} />
           <Stat label="Pending" value={formatDays(balance.pending)} />
         </dl>
+        {!unlimited && balance.carryRemaining > 0 ? (
+          <p className="m-0 text-xs text-muted-foreground">
+            {formatDays(balance.carryRemaining)} carried
+            {balance.carryExpiresOn
+              ? ` until ${balance.carryExpiresOn}`
+              : ''}
+          </p>
+        ) : null}
       </CardContent>
     </Card>
   )

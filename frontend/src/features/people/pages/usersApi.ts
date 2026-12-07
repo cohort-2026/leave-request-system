@@ -18,6 +18,22 @@ export type PublicUser = {
   companyName: string | null
   departmentId: number | null
   departmentName: string | null
+  position?: string | null
+  employeeNumber?: string | null
+  employmentStartDate?: string | null
+  deactivatedAt?: string | null
+}
+
+export type OffboardingSummary = {
+  user: PublicUser
+  balances: Array<{
+    leaveType: string
+    available: number | null
+    hasBalance: boolean
+  }>
+  payoutDays: number
+  dailyRateZar: number | null
+  estimatedPayoutZar: number | null
 }
 
 type UsersListResponse = {
@@ -43,4 +59,27 @@ export function updateUserRole(id: number, role: AssignableRole) {
     method: 'PATCH',
     body: JSON.stringify({ role }),
   })
+}
+
+export type PersonProfileInput = {
+  position?: string | null
+  employeeNumber?: string | null
+  employmentStartDate?: string
+}
+
+export function updateCompanyUser(id: number, body: PersonProfileInput) {
+  return apiRequest<PublicUser>(`/api/users/${id}`, {
+    method: 'PATCH',
+    body: JSON.stringify(body),
+  })
+}
+
+export function deactivateCompanyUser(id: number) {
+  return apiRequest<PublicUser>(`/api/users/${id}/deactivate`, {
+    method: 'POST',
+  })
+}
+
+export function getOffboarding(id: number) {
+  return apiRequest<OffboardingSummary>(`/api/users/${id}/offboarding`)
 }

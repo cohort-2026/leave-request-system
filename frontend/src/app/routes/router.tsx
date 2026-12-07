@@ -24,6 +24,7 @@ import { LeaveTypesPage } from '../../features/company/pages/LeaveTypesPage'
 import { BrandingPage } from '../../features/company/pages/BrandingPage'
 import { OnboardingLinkPage } from '../../features/company/pages/OnboardingLinkPage'
 import { SsoSettingsPage } from '../../features/company/pages/SsoSettingsPage'
+import { CycleClosePage } from '../../features/company/pages/CycleClosePage'
 import { ReportsPage } from '../../features/reports/ReportsPage'
 import { RulesPage } from '../../features/company/pages/RulesPage'
 import { LeaveDetailPage } from '../../features/leave/pages/LeaveDetailPage'
@@ -119,6 +120,7 @@ export const router = createBrowserRouter([
                   { path: paths.adminBranding, element: <BrandingPage /> },
                   { path: paths.adminSso, element: <SsoSettingsPage /> },
                   { path: paths.adminReports, element: <ReportsPage /> },
+                  { path: paths.adminCycleClose, element: <CycleClosePage /> },
                 ],
               },
               {

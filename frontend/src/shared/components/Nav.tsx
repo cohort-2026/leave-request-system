@@ -6,6 +6,7 @@ import {
   CalendarSync,
   ClipboardCheck,
   FileSpreadsheet,
+  CalendarClock,
   House,
   Link2,
   Palette,
@@ -53,6 +54,7 @@ const adminPrimary: NavItem[] = [
   { to: paths.adminOnboarding, label: 'Invite link', icon: Link2 },
   { to: paths.adminBranding, label: 'Appearance', icon: Palette },
   { to: paths.adminReports, label: 'Reports', icon: FileSpreadsheet },
+  { to: paths.adminCycleClose, label: 'Year-end close', icon: CalendarClock },
 ]
 
 const platformPrimary: NavItem[] = [

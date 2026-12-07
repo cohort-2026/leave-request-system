@@ -11,7 +11,8 @@ export type Role = "staff" | "manager" | "company_admin" | "platform";
 export type AccountStatus =
   | "pending_verification"
   | "pending_approval"
-  | "active";
+  | "active"
+  | "inactive";
 
 export type PublicUser = {
   id: number;
@@ -24,6 +25,9 @@ export type PublicUser = {
   departmentId: number | null;
   departmentName: string | null;
   employmentStartDate: string | null;
+  position: string | null;
+  employeeNumber: string | null;
+  deactivatedAt: string | null;
 };
 
 export type UserRow = {
@@ -38,6 +42,9 @@ export type UserRow = {
   department_id?: number | null;
   department_name?: string | null;
   employment_start_date?: string | Date | null;
+  position?: string | null;
+  employee_number?: string | null;
+  deactivated_at?: string | Date | null;
 };
 
 function jwtSecret(): string {
@@ -80,11 +87,16 @@ export function toPublicUser(
         | "department_id"
         | "department_name"
         | "employment_start_date"
+        | "position"
+        | "employee_number"
+        | "deactivated_at"
       >
     >,
 ): PublicUser {
-  const status =
-    row.status === "pending_verification" || row.status === "pending_approval"
+  const status: AccountStatus =
+    row.status === "pending_verification" ||
+    row.status === "pending_approval" ||
+    row.status === "inactive"
       ? row.status
       : "active";
   const start = row.employment_start_date;
@@ -93,6 +105,12 @@ export function toPublicUser(
       ? start.slice(0, 10)
       : start instanceof Date && !Number.isNaN(start.getTime())
         ? start.toISOString().slice(0, 10)
+        : null;
+  const deactivated =
+    row.deactivated_at instanceof Date && !Number.isNaN(row.deactivated_at.getTime())
+      ? row.deactivated_at.toISOString()
+      : typeof row.deactivated_at === "string"
+        ? row.deactivated_at
         : null;
 
   return {
@@ -106,6 +124,9 @@ export function toPublicUser(
     departmentId: row.department_id ?? null,
     departmentName: row.department_name ?? null,
     employmentStartDate,
+    position: row.position?.trim() || null,
+    employeeNumber: row.employee_number?.trim() || null,
+    deactivatedAt: deactivated,
   };
 }
 

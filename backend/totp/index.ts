@@ -168,7 +168,7 @@ async function finishTotpEnroll(
   user: UserRow,
   rawCode: string,
 ): Promise<{ user: UserRow; recoveryCodes: string[] } | null> {
-  if (user.status === "pending_verification") {
+  if (user.status === "pending_verification" || user.status === "inactive") {
     return null;
   }
 
@@ -296,7 +296,7 @@ export async function verifyTotpLogin(
   }
 
   const user = await matchingUser(challenge.user_id, email);
-  if (!user || user.status === "pending_verification") {
+  if (!user || user.status === "pending_verification" || user.status === "inactive") {
     return null;
   }
 
@@ -354,7 +354,7 @@ export async function verifyTotpRecovery(
   }
 
   const user = await matchingUser(challenge.user_id, email);
-  if (!user || user.status === "pending_verification") {
+  if (!user || user.status === "pending_verification" || user.status === "inactive") {
     return null;
   }
 

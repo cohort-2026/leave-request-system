@@ -5,6 +5,7 @@ import {
   requireRole,
   type AuthedUser,
 } from "../middleware/auth.js";
+import { listBalances } from "../leave/balances.js";
 import { isIsoDate } from "../leave/cycles.js";
 import { toPublicUser, type UserRow } from "../session.js";
 import { requireCompanyId, sameCompanyId } from "../tenancy.js";
@@ -36,9 +37,20 @@ type PublicUserRow = Pick<
   Partial<
     Pick<
       UserRow,
-      "department_id" | "department_name" | "employment_start_date"
+      | "department_id"
+      | "department_name"
+      | "employment_start_date"
+      | "position"
+      | "employee_number"
+      | "deactivated_at"
     >
   >;
+
+const USER_PUBLIC_SELECT = `users.id, users.email, users.role, users.display_name,
+            users.status, users.company_name, users.company_id,
+            users.department_id, departments.name AS department_name,
+            users.employment_start_date, users.position, users.employee_number,
+            users.deactivated_at`;
 
 function isAssignableRole(value: unknown): value is AssignableRole {
   return (
@@ -77,10 +89,7 @@ usersRouter.get("/:id", requireAuth, async (req, res) => {
   }
 
   const result = await pool.query<PublicUserRow>(
-    `SELECT users.id, users.email, users.role, users.display_name,
-            users.status, users.company_name, users.company_id,
-            users.department_id, departments.name AS department_name,
-            users.employment_start_date
+    `SELECT ${USER_PUBLIC_SELECT}
      FROM users
      LEFT JOIN departments
        ON departments.id = users.department_id
@@ -203,7 +212,8 @@ usersRouter.patch(
        SET department_id = $1
        WHERE id = $2 AND company_id = $3
        RETURNING id, email, role, display_name, status, company_name,
-         company_id, department_id, employment_start_date,
+         company_id, department_id, employment_start_date, position,
+         employee_number, deactivated_at,
          (SELECT departments.name
           FROM departments
           WHERE departments.id = users.department_id
@@ -235,9 +245,47 @@ usersRouter.patch(
       return;
     }
 
+    const assignments: string[] = [];
+    const parameters: Array<string | number | null> = [];
     const startValue = req.body?.employmentStartDate;
-    if (typeof startValue !== "string" || !isIsoDate(startValue)) {
-      res.status(400).json({ error: "employmentStartDate must be YYYY-MM-DD" });
+    if (startValue !== undefined) {
+      if (typeof startValue !== "string" || !isIsoDate(startValue)) {
+        res.status(400).json({ error: "employmentStartDate must be YYYY-MM-DD" });
+        return;
+      }
+      parameters.push(startValue);
+      assignments.push(`employment_start_date = $${parameters.length}::date`);
+    }
+    if (Object.prototype.hasOwnProperty.call(req.body ?? {}, "position")) {
+      const position =
+        req.body.position === null || req.body.position === ""
+          ? null
+          : typeof req.body.position === "string"
+            ? req.body.position.trim()
+            : null;
+      if (req.body.position != null && position === null) {
+        res.status(400).json({ error: "position must be text" });
+        return;
+      }
+      parameters.push(position);
+      assignments.push(`position = $${parameters.length}`);
+    }
+    if (Object.prototype.hasOwnProperty.call(req.body ?? {}, "employeeNumber")) {
+      const employeeNumber =
+        req.body.employeeNumber === null || req.body.employeeNumber === ""
+          ? null
+          : typeof req.body.employeeNumber === "string"
+            ? req.body.employeeNumber.trim()
+            : null;
+      if (req.body.employeeNumber != null && employeeNumber === null) {
+        res.status(400).json({ error: "employeeNumber must be text" });
+        return;
+      }
+      parameters.push(employeeNumber);
+      assignments.push(`employee_number = $${parameters.length}`);
+    }
+    if (assignments.length === 0) {
+      res.status(400).json({ error: "Provide a field to update" });
       return;
     }
 
@@ -261,17 +309,19 @@ usersRouter.patch(
       return;
     }
 
+    parameters.push(id, actorCompanyId);
     const updated = await pool.query<PublicUserRow>(
       `UPDATE users
-       SET employment_start_date = $1::date
-       WHERE id = $2 AND company_id = $3
+       SET ${assignments.join(", ")}
+       WHERE id = $${parameters.length - 1} AND company_id = $${parameters.length}
        RETURNING id, email, role, display_name, status, company_name,
-         company_id, department_id, employment_start_date,
+         company_id, department_id, employment_start_date, position,
+         employee_number, deactivated_at,
          (SELECT departments.name
           FROM departments
           WHERE departments.id = users.department_id
             AND departments.company_id = users.company_id) AS department_name`,
-      [startValue, id, actorCompanyId],
+      parameters,
     );
     if (updated.rowCount === 0) {
       res.status(404).json({ error: "Not found" });
@@ -309,10 +359,7 @@ async function changeCompanyUserRole(input: {
     );
 
     const found = await client.query<PublicUserRow>(
-      `SELECT users.id, users.email, users.role, users.display_name,
-              users.status, users.company_name, users.company_id,
-              users.department_id, departments.name AS department_name,
-              users.employment_start_date
+      `SELECT ${USER_PUBLIC_SELECT}
        FROM users
        LEFT JOIN departments
          ON departments.id = users.department_id
@@ -390,6 +437,156 @@ async function changeCompanyUserRole(input: {
     client.release();
   }
 }
+
+usersRouter.get(
+  "/:id/offboarding",
+  requireAuth,
+  requireRole("company_admin"),
+  async (req, res) => {
+    const actorCompanyId = requireCompanyId(req.user, res);
+    if (actorCompanyId === null) return;
+
+    const id = Number(req.params.id);
+    if (!isPositiveInteger(id)) {
+      res.status(400).json({ error: "Invalid user id" });
+      return;
+    }
+
+    const found = await pool.query<
+      PublicUserRow & { daily_rate_zar: string | number | null }
+    >(
+      `SELECT ${USER_PUBLIC_SELECT}, users.daily_rate_zar
+       FROM users
+       LEFT JOIN departments
+         ON departments.id = users.department_id
+        AND departments.company_id = users.company_id
+       WHERE users.id = $1
+       LIMIT 1`,
+      [id],
+    );
+    const row = found.rows[0];
+    if (!row || !sameCompanyId(row.company_id, actorCompanyId)) {
+      res.status(404).json({ error: "Not found" });
+      return;
+    }
+
+    const balances = await listBalances(id, actorCompanyId);
+    const payoutDays = balances
+      .filter((balance) => balance.hasBalance)
+      .reduce((sum, balance) => sum + (balance.available ?? 0), 0);
+    const dailyRate =
+      row.daily_rate_zar == null ? null : Number(row.daily_rate_zar);
+
+    res.json({
+      user: toPublicUser(row),
+      balances,
+      payoutDays,
+      dailyRateZar: dailyRate,
+      estimatedPayoutZar:
+        dailyRate == null ? null : Math.round(dailyRate * payoutDays * 100) / 100,
+    });
+  },
+);
+
+usersRouter.post(
+  "/:id/deactivate",
+  requireAuth,
+  requireRole("company_admin"),
+  async (req, res) => {
+    const actor = req.user!;
+    const actorCompanyId = requireCompanyId(actor, res);
+    if (actorCompanyId === null) return;
+
+    const id = Number(req.params.id);
+    if (!isPositiveInteger(id)) {
+      res.status(400).json({ error: "Invalid user id" });
+      return;
+    }
+    if (id === actor.id) {
+      res.status(403).json({ error: "You cannot deactivate your own account" });
+      return;
+    }
+
+    const client = await pool.connect();
+    try {
+      await client.query("BEGIN");
+      await client.query(
+        `SELECT id
+         FROM users
+         WHERE company_id = $1 AND role = 'company_admin' AND status <> 'inactive'
+         ORDER BY id
+         FOR UPDATE`,
+        [actorCompanyId],
+      );
+      const found = await client.query<PublicUserRow>(
+        `SELECT ${USER_PUBLIC_SELECT}
+         FROM users
+         LEFT JOIN departments
+           ON departments.id = users.department_id
+          AND departments.company_id = users.company_id
+         WHERE users.id = $1
+         LIMIT 1
+         FOR UPDATE OF users`,
+        [id],
+      );
+      const target = found.rows[0];
+      if (!target) {
+        await client.query("ROLLBACK");
+        res.status(404).json({ error: "Not found" });
+        return;
+      }
+      if (
+        target.role === "platform" ||
+        !sameCompanyId(target.company_id, actorCompanyId)
+      ) {
+        await client.query("ROLLBACK");
+        res.status(403).json({ error: NOT_ALLOWED });
+        return;
+      }
+      if (target.role === "company_admin") {
+        const admins = await client.query<{ count: string }>(
+          `SELECT COUNT(*)::text AS count
+           FROM users
+           WHERE company_id = $1
+             AND role = 'company_admin'
+             AND status <> 'inactive'`,
+          [actorCompanyId],
+        );
+        if (Number(admins.rows[0]?.count) <= 1) {
+          await client.query("ROLLBACK");
+          res.status(403).json({ error: LAST_ADMIN });
+          return;
+        }
+      }
+      if (target.status === "inactive") {
+        await client.query("COMMIT");
+        res.json(toPublicUser(target));
+        return;
+      }
+
+      const updated = await client.query<PublicUserRow>(
+        `UPDATE users
+         SET status = 'inactive', deactivated_at = NOW()
+         WHERE id = $1 AND company_id = $2
+         RETURNING id, email, role, display_name, status, company_name,
+           company_id, department_id, employment_start_date, position,
+           employee_number, deactivated_at,
+           (SELECT departments.name
+            FROM departments
+            WHERE departments.id = users.department_id
+              AND departments.company_id = users.company_id) AS department_name`,
+        [id, actorCompanyId],
+      );
+      await client.query("COMMIT");
+      res.json(toPublicUser(updated.rows[0]));
+    } catch (err) {
+      await client.query("ROLLBACK");
+      throw err;
+    } finally {
+      client.release();
+    }
+  },
+);
 
 usersRouter.delete(
   "/:id",
