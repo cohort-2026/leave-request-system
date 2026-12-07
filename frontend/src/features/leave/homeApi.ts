@@ -55,6 +55,7 @@ export type HomeSummary = {
   // HR (company_admin)
   companyAwayToday?: HomeAwayPerson[]
   liability?: HomeLiabilitySummary | null
+  waitingForHr?: HomeQueueItem[]
 }
 
 export async function getHomeSummary(): Promise<HomeSummary> {

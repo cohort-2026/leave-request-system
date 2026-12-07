@@ -58,6 +58,15 @@ type WaitingRequestRow = ReviewableLeaveRequest & {
   delegated_manager_user_ids: number[];
 };
 
+type HrWaitingRequestRow = {
+  id: number;
+  employee_name: string;
+  leave_type: string;
+  start_date: string;
+  end_date: string;
+  working_days_count: number | string;
+};
+
 type LiabilityRow = {
   employee_count: number | string;
   employees_with_rate: number | string;
@@ -129,6 +138,17 @@ export function toHomeWaitingRequest(row: WaitingRequestRow) {
       threshold,
       Number(row.working_days_count),
     ),
+  };
+}
+
+export function toHomeHrWaitingRequest(row: HrWaitingRequestRow) {
+  return {
+    id: String(row.id),
+    employeeName: row.employee_name,
+    leaveType: row.leave_type,
+    startDate: row.start_date,
+    endDate: row.end_date,
+    workingDays: Number(row.working_days_count),
   };
 }
 
@@ -444,6 +464,34 @@ async function loadCompanyLiability(companyId: number): Promise<{
   };
 }
 
+async function loadWaitingForHr(
+  companyId: number,
+): Promise<HrWaitingRequestRow[]> {
+  const result = await pool.query<HrWaitingRequestRow>(
+    `SELECT
+       request.id,
+       COALESCE(NULLIF(BTRIM(employee.display_name), ''), employee.email)
+         AS employee_name,
+       leave_types.name AS leave_type,
+       request.start_date::TEXT AS start_date,
+       request.end_date::TEXT AS end_date,
+       request.working_days_count
+     FROM leave_requests AS request
+     JOIN users AS employee
+       ON employee.id = request.employee_user_id
+      AND employee.company_id = request.company_id
+     JOIN leave_types
+       ON leave_types.id = request.leave_type_id
+      AND leave_types.company_id = request.company_id
+     WHERE request.company_id = $1
+       AND request.status = 'pending_hr'
+     ORDER BY request.submitted_at, request.id
+     LIMIT 5`,
+    [companyId],
+  );
+  return result.rows;
+}
+
 homeRouter.get(
   "/",
   requireAuth,
@@ -556,14 +604,16 @@ homeRouter.get(
       return;
     }
 
-    const [companyAwayToday, liability] = await Promise.all([
+    const [companyAwayToday, liability, waitingForHr] = await Promise.all([
       loadAwayPeople(companyId, actor.id, actor.role, today, today),
       loadCompanyLiability(companyId),
+      loadWaitingForHr(companyId),
     ]);
     res.json({
       ...shared,
       companyAwayToday: companyAwayToday.map(toAwayPerson),
       liability,
+      waitingForHr: waitingForHr.map(toHomeHrWaitingRequest),
     });
   },
 );
