@@ -1,5 +1,5 @@
 import { ApiError, apiRequest } from '../../services/api'
-import type { LeaveBalance } from './balancesApi'
+import { mapLeaveBalance, type LeaveBalance } from './balancesApi'
 import type { LeaveRequestSummary } from '../../shared/components'
 
 export type HomeRecentRequest = Omit<LeaveRequestSummary, 'id'> & {
@@ -66,7 +66,15 @@ export type HomeSummary = {
 }
 
 export async function getHomeSummary(): Promise<HomeSummary> {
-  return apiRequest<HomeSummary>('/api/home')
+  const data = await apiRequest<HomeSummary>('/api/home')
+  return {
+    ...data,
+    balances: Array.isArray(data.balances)
+      ? data.balances.map((row) =>
+          mapLeaveBalance(row as unknown as Record<string, unknown>),
+        )
+      : [],
+  }
 }
 
 export async function fetchHomeBriefing(): Promise<{

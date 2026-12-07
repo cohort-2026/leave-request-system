@@ -3,6 +3,7 @@ export type Role = 'staff' | 'manager' | 'company_admin' | 'platform'
 export type AccountStatus =
   | 'pending_verification'
   | 'active'
+  | 'inactive'
 
 export type Session = {
   id: number

@@ -107,15 +107,43 @@ export function register(email: string, password: string) {
   })
 }
 
+export type OnboardPreview = {
+  companyName: string
+  departments: Array<{ id: number; name: string }>
+}
+
+export type OnboardExtras = {
+  employeeNumber?: string
+  position?: string
+  employmentStartDate?: string
+  departmentId?: number | null
+}
+
+export function previewOnboard(token: string) {
+  return apiRequest<OnboardPreview>(
+    `/api/auth/onboard/${encodeURIComponent(token)}`,
+  )
+}
+
 export function onboard(
   token: string,
   email: string,
   password: string,
   displayName: string,
+  extras: OnboardExtras = {},
 ) {
   return apiRequest<ServerUser>('/api/auth/onboard', {
     method: 'POST',
-    body: JSON.stringify({ token, email, password, displayName }),
+    body: JSON.stringify({
+      token,
+      email,
+      password,
+      displayName,
+      employeeNumber: extras.employeeNumber || undefined,
+      position: extras.position || undefined,
+      employmentStartDate: extras.employmentStartDate || undefined,
+      departmentId: extras.departmentId ?? undefined,
+    }),
   })
 }
 
