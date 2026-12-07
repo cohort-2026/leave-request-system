@@ -9,6 +9,8 @@ export type LeaveBalance = {
   available: number | null
   hasBalance: boolean
   cycleLabel: string | null
+  carryRemaining: number
+  carryExpiresOn: string | null
   /** @deprecated alias of entitled */
   totalAllowance: number
   /** @deprecated alias of taken */
@@ -45,6 +47,10 @@ type BalancePayload = {
   has_balance?: unknown
   cycleLabel?: unknown
   cycle_label?: unknown
+  carryRemaining?: unknown
+  carry_remaining?: unknown
+  carryExpiresOn?: unknown
+  carry_expires_on?: unknown
 }
 
 function asDays(value: unknown, fallback = 0): number {
@@ -101,6 +107,8 @@ export function mapLeaveBalance(
     available,
     hasBalance,
     cycleLabel: asOptionalLabel(row.cycleLabel ?? row.cycle_label),
+    carryRemaining: asDays(row.carryRemaining ?? row.carry_remaining),
+    carryExpiresOn: asOptionalLabel(row.carryExpiresOn ?? row.carry_expires_on),
     totalAllowance: entitled,
     usedDays: taken,
     daysRemaining: available ?? 0,

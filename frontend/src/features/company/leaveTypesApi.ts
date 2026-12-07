@@ -23,6 +23,8 @@ export type CompanyLeaveType = {
   colour?: LeaveTypeColour
   hasBalance?: boolean
   cycleMonths?: number | null
+  carryOverCap?: number
+  carryOverExpiryMonths?: number
 }
 
 export type LeaveTypeInput = {
@@ -34,6 +36,8 @@ export type LeaveTypeInput = {
   colour: LeaveTypeColour
   hasBalance: boolean
   cycleMonths: number | null
+  carryOverCap: number
+  carryOverExpiryMonths: number
 }
 
 type LeaveTypesResponse = {
@@ -73,6 +77,12 @@ function mapCompanyLeaveType(row: LeaveTypeApiRow): CompanyLeaveType {
           cycleMonthsValue > 0
         ? cycleMonthsValue
         : undefined
+  const carryOverCap =
+    typeof row.carryOverCap === 'number' ? row.carryOverCap : undefined
+  const carryOverExpiryMonths =
+    typeof row.carryOverExpiryMonths === 'number'
+      ? row.carryOverExpiryMonths
+      : undefined
 
   return {
     ...row,
@@ -80,6 +90,8 @@ function mapCompanyLeaveType(row: LeaveTypeApiRow): CompanyLeaveType {
     hasBalance:
       typeof hasBalanceValue === 'boolean' ? hasBalanceValue : undefined,
     cycleMonths,
+    carryOverCap,
+    carryOverExpiryMonths,
   }
 }
 

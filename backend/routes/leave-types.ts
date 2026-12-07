@@ -38,6 +38,8 @@ type LeaveTypeRow = {
   cycle_kind: string;
   accrual: string;
   eligible_after_months: number;
+  carry_over_cap: number | string;
+  carry_over_expiry_months: number;
 };
 
 type LeaveTypeFields = {
@@ -50,6 +52,8 @@ type LeaveTypeFields = {
   allowBackdate?: boolean;
   requiresDocumentAfterDays?: number | null;
   ignoresBlocks?: boolean;
+  carryOverCap?: number;
+  carryOverExpiryMonths?: number;
 };
 
 function toPublicLeaveType(row: LeaveTypeRow) {
@@ -68,6 +72,8 @@ function toPublicLeaveType(row: LeaveTypeRow) {
     cycleKind: row.cycle_kind,
     accrual: row.accrual,
     eligibleAfterMonths: row.eligible_after_months,
+    carryOverCap: Number(row.carry_over_cap ?? 0),
+    carryOverExpiryMonths: row.carry_over_expiry_months ?? 0,
   };
 }
 
@@ -80,7 +86,9 @@ const LEAVE_TYPE_SELECT = `id, name, default_days, has_balance, cycle_months,
        COALESCE(ignores_blocks, false) AS ignores_blocks,
        COALESCE(cycle_kind, 'calendar') AS cycle_kind,
        COALESCE(accrual, 'upfront') AS accrual,
-       COALESCE(eligible_after_months, 0) AS eligible_after_months`;
+       COALESCE(eligible_after_months, 0) AS eligible_after_months,
+       COALESCE(carry_over_cap, 0) AS carry_over_cap,
+       COALESCE(carry_over_expiry_months, 0) AS carry_over_expiry_months`;
 
 function isLeaveTypeColour(value: unknown): value is LeaveTypeColour {
   return (
@@ -110,6 +118,16 @@ function isNonNegativeInteger(value: unknown): value is number {
     Number.isInteger(value) &&
     value >= 0 &&
     value <= MAX_INT
+  );
+}
+
+function isNonNegativeDayCount(value: unknown): value is number {
+  return (
+    typeof value === "number" &&
+    Number.isFinite(value) &&
+    value >= 0 &&
+    value <= MAX_INT &&
+    Math.round(value * 10) === value * 10
   );
 }
 
@@ -226,6 +244,26 @@ function parseLeaveTypeBody(
     fields.ignoresBlocks = values.ignoresBlocks;
   }
 
+  if (hasOwn(values, "carryOverCap")) {
+    if (!isNonNegativeDayCount(values.carryOverCap)) {
+      return {
+        ok: false,
+        error: "Carry-over cap must be a non-negative number of days",
+      };
+    }
+    fields.carryOverCap = values.carryOverCap;
+  }
+
+  if (hasOwn(values, "carryOverExpiryMonths")) {
+    if (!isNonNegativeInteger(values.carryOverExpiryMonths)) {
+      return {
+        ok: false,
+        error: "Carry-over expiry months must be a non-negative integer",
+      };
+    }
+    fields.carryOverExpiryMonths = values.carryOverExpiryMonths;
+  }
+
   if (mode === "create") {
     if (fields.name === undefined) {
       return { ok: false, error: "Leave type name required" };
@@ -245,7 +283,9 @@ function parseLeaveTypeBody(
     fields.isActive === undefined &&
     fields.allowBackdate === undefined &&
     fields.requiresDocumentAfterDays === undefined &&
-    fields.ignoresBlocks === undefined
+    fields.ignoresBlocks === undefined &&
+    fields.carryOverCap === undefined &&
+    fields.carryOverExpiryMonths === undefined
   ) {
     return { ok: false, error: "Provide at least one leave type field" };
   }
@@ -402,9 +442,10 @@ adminLeaveTypesRouter.post(
            company_id, name, default_days, has_balance, cycle_months,
            colour, allowance_period, is_active, allow_backdate,
            requires_document_after_days, ignores_blocks,
-           cycle_kind, accrual, eligible_after_months
+           cycle_kind, accrual, eligible_after_months,
+           carry_over_cap, carry_over_expiry_months
          )
-         VALUES ($1, $2, $3, $4, $5, $6, 'annual', $7, $8, $9, $10, $11, $12, $13)
+         VALUES ($1, $2, $3, $4, $5, $6, 'annual', $7, $8, $9, $10, $11, $12, $13, $14, $15)
          RETURNING ${LEAVE_TYPE_SELECT}`,
         [
           companyId,
@@ -420,6 +461,8 @@ adminLeaveTypesRouter.post(
           lowerName === "sick" ? "months_36" : "calendar",
           "upfront",
           lowerName === "family responsibility" ? 4 : 0,
+          parsed.value.carryOverCap ?? (lowerName === "annual" ? 5 : 0),
+          parsed.value.carryOverExpiryMonths ?? (lowerName === "annual" ? 6 : 0),
         ],
       );
       const row = result.rows[0];
@@ -525,6 +568,14 @@ adminLeaveTypesRouter.patch(
     if (fields.ignoresBlocks !== undefined) {
       parameters.push(fields.ignoresBlocks);
       assignments.push(`ignores_blocks = $${parameters.length}`);
+    }
+    if (fields.carryOverCap !== undefined) {
+      parameters.push(fields.carryOverCap);
+      assignments.push(`carry_over_cap = $${parameters.length}`);
+    }
+    if (fields.carryOverExpiryMonths !== undefined) {
+      parameters.push(fields.carryOverExpiryMonths);
+      assignments.push(`carry_over_expiry_months = $${parameters.length}`);
     }
 
     const client = await pool.connect();

@@ -66,8 +66,8 @@ export async function requireAuth(
     return;
   }
 
-  if (user.company_status === "suspended") {
-    res.status(403).json({ error: "This company account is suspended" });
+  if (user.status === "inactive") {
+    res.status(403).json({ error: "This account is inactive" });
     return;
   }
 

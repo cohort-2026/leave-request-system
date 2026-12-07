@@ -39,6 +39,7 @@ import {
 const statusLabel: Record<AccountStatus, string> = {
   active: 'Active',
   pending_verification: 'Pending verification',
+  inactive: 'Inactive',
 }
 
 function getInitials(name: string, email: string): string {

@@ -177,6 +177,16 @@ export async function seedDefaultLeaveTypes(
       companyId,
     ],
   );
+  await executor.query(
+    `UPDATE leave_types
+     SET carry_over_cap = 5,
+         carry_over_expiry_months = 6
+     WHERE company_id = $1
+       AND LOWER(name) = 'annual'
+       AND COALESCE(carry_over_cap, 0) = 0
+       AND COALESCE(carry_over_expiry_months, 0) = 0`,
+    [companyId],
+  );
 }
 
 export async function backfillDefaultLeaveTypes(

@@ -11,9 +11,20 @@ import {
 import { Button } from '@/components/ui/button'
 import { Progress } from '@/components/ui/progress'
 import { PageShell } from '../../../app/layouts/PageShell'
-import { Alert, Select } from '../../../shared/components'
+import { useAuth } from '../../../app/providers/useAuth'
+import { Alert, DateField, Select, TextField } from '../../../shared/components'
 import { paths } from '../../../shared/constants/paths'
 import { ApiError, apiRequest } from '../../../services/api'
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from '@/components/ui/alert-dialog'
 import {
   mapLeaveBalance,
   type LeaveBalance,
@@ -26,10 +37,14 @@ import {
 } from '../departmentsApi'
 import {
   ASSIGNABLE_ROLES,
+  deactivateCompanyUser,
   getCompanyUser,
+  getOffboarding,
   isAssignableRole,
+  updateCompanyUser,
   updateUserRole,
   type AssignableRole,
+  type OffboardingSummary,
   type PublicUser,
 } from './usersApi'
 
@@ -63,6 +78,13 @@ function formatDays(days: number): string {
   )
 }
 
+function formatZar(value: number): string {
+  return new Intl.NumberFormat('en-ZA', {
+    style: 'currency',
+    currency: 'ZAR',
+  }).format(value)
+}
+
 function parseUserId(value: string | undefined): number | null {
   if (!value) return null
   const id = Number(value)
@@ -71,6 +93,7 @@ function parseUserId(value: string | undefined): number | null {
 }
 
 export function UserDetailPage() {
+  const { session } = useAuth()
   const { id: rawId } = useParams()
   const id = parseUserId(rawId)
 
@@ -101,6 +124,19 @@ export function UserDetailPage() {
   const [saving, setSaving] = useState(false)
   const [saveError, setSaveError] = useState<string | null>(null)
   const [saved, setSaved] = useState(false)
+  const [position, setPosition] = useState('')
+  const [employeeNumber, setEmployeeNumber] = useState('')
+  const [employmentStartDate, setEmploymentStartDate] = useState('')
+  const [savingProfile, setSavingProfile] = useState(false)
+  const [profileError, setProfileError] = useState<string | null>(null)
+  const [profileSaved, setProfileSaved] = useState(false)
+  const [offboarding, setOffboarding] = useState<OffboardingSummary | null>(
+    null,
+  )
+  const [offboardingError, setOffboardingError] = useState<string | null>(null)
+  const [confirmDeactivate, setConfirmDeactivate] = useState(false)
+  const [deactivating, setDeactivating] = useState(false)
+  const [deactivateError, setDeactivateError] = useState<string | null>(null)
 
   useEffect(() => {
     let cancelled = false
@@ -180,11 +216,19 @@ export function UserDetailPage() {
     setSaveError(null)
     setDepartmentSaveError(null)
     setDepartmentSaved(false)
+    setProfileError(null)
+    setProfileSaved(false)
+    setOffboarding(null)
+    setOffboardingError(null)
+    setDeactivateError(null)
 
     getCompanyUser(id)
       .then((user) => {
         if (cancelled) return
         setPerson(user)
+        setPosition(user.position ?? '')
+        setEmployeeNumber(user.employeeNumber ?? '')
+        setEmploymentStartDate(user.employmentStartDate ?? '')
         setSelectedDepartmentId(
           user.departmentId === null ? '' : String(user.departmentId),
         )
@@ -205,6 +249,27 @@ export function UserDetailPage() {
         if (!cancelled) setLoading(false)
       })
 
+    return () => {
+      cancelled = true
+    }
+  }, [id])
+
+  useEffect(() => {
+    if (id === null) return
+    let cancelled = false
+    getOffboarding(id)
+      .then((summary) => {
+        if (!cancelled) setOffboarding(summary)
+      })
+      .catch((err: unknown) => {
+        if (!cancelled) {
+          setOffboardingError(
+            err instanceof ApiError
+              ? err.message
+              : 'Could not load offboarding.',
+          )
+        }
+      })
     return () => {
       cancelled = true
     }
@@ -263,13 +328,73 @@ export function UserDetailPage() {
     }
   }
 
+  async function handleProfileSubmit(event: FormEvent) {
+    event.preventDefault()
+    if (id === null || !person) return
+
+    setSavingProfile(true)
+    setProfileError(null)
+    setProfileSaved(false)
+    try {
+      const updated = await updateCompanyUser(id, {
+        position: position.trim() || null,
+        employeeNumber: employeeNumber.trim() || null,
+        ...(employmentStartDate
+          ? { employmentStartDate }
+          : {}),
+      })
+      setPerson(updated)
+      setPosition(updated.position ?? '')
+      setEmployeeNumber(updated.employeeNumber ?? '')
+      setEmploymentStartDate(updated.employmentStartDate ?? '')
+      setProfileSaved(true)
+    } catch (err: unknown) {
+      setProfileError(
+        err instanceof ApiError
+          ? err.message
+          : 'Could not save employment details.',
+      )
+    } finally {
+      setSavingProfile(false)
+    }
+  }
+
+  async function handleDeactivate() {
+    if (id === null || !person) return
+    setDeactivating(true)
+    setDeactivateError(null)
+    try {
+      const updated = await deactivateCompanyUser(id)
+      setPerson(updated)
+      setOffboarding((current) =>
+        current ? { ...current, user: updated } : current,
+      )
+      setConfirmDeactivate(false)
+    } catch (err: unknown) {
+      setDeactivateError(
+        err instanceof ApiError
+          ? err.message
+          : 'Could not deactivate this person.',
+      )
+    } finally {
+      setDeactivating(false)
+    }
+  }
+
+  const isInactive = person?.status === 'inactive'
+  const isSelf = person != null && session?.id === person.id
+  const canBookLeave =
+    person != null &&
+    !isInactive &&
+    (person.role === 'staff' || person.role === 'manager')
+
   return (
     <PageShell
       title="Person details"
       eyebrow="Company admin"
       action={
         <div className="flex flex-wrap gap-2">
-          {person && (person.role === 'staff' || person.role === 'manager') ? (
+          {canBookLeave && person ? (
             <Button asChild>
               <Link to={`${paths.leaveNew}?for=${person.id}`}>Book leave</Link>
             </Button>
@@ -297,6 +422,18 @@ export function UserDetailPage() {
                 {person.email ? (
                   <p className="mt-1 break-all text-sm text-muted-foreground">
                     {person.email}
+                  </p>
+                ) : null}
+                {person.position ? (
+                  <p className="mt-1 text-sm text-muted-foreground">
+                    {person.position}
+                    {person.employeeNumber
+                      ? ` · ${person.employeeNumber}`
+                      : ''}
+                  </p>
+                ) : person.employeeNumber ? (
+                  <p className="mt-1 text-sm text-muted-foreground">
+                    {person.employeeNumber}
                   </p>
                 ) : null}
               </div>
@@ -382,6 +519,14 @@ export function UserDetailPage() {
                                 : 'No limit'
                             }
                           />
+                          {balance.carryRemaining > 0 ? (
+                            <p className="col-span-2 m-0 text-xs text-muted-foreground">
+                              {formatDays(balance.carryRemaining)} carried
+                              {balance.carryExpiresOn
+                                ? ` until ${balance.carryExpiresOn}`
+                                : ''}
+                            </p>
+                          ) : null}
                           {balance.hasBalance ? (
                             <div className="col-span-2 space-y-2 pt-1">
                               <Progress
@@ -421,7 +566,7 @@ export function UserDetailPage() {
                     name="role"
                     id="person-role"
                     value={selectedRole}
-                    disabled={saving}
+                    disabled={saving || isInactive}
                     onChange={(event) => {
                       const next = event.target.value
                       if (isAssignableRole(next)) {
@@ -441,7 +586,9 @@ export function UserDetailPage() {
                   <Button
                     type="submit"
                     className="w-fit"
-                    disabled={saving || selectedRole === person.role}
+                    disabled={
+                      saving || isInactive || selectedRole === person.role
+                    }
                   >
                     {saving ? 'Saving…' : 'Save role'}
                   </Button>
@@ -469,7 +616,9 @@ export function UserDetailPage() {
                     name="department"
                     id="person-department"
                     value={selectedDepartmentId}
-                    disabled={departmentsLoading || savingDepartment}
+                    disabled={
+                      departmentsLoading || savingDepartment || isInactive
+                    }
                     onChange={(event) => {
                       setSelectedDepartmentId(event.target.value)
                       setDepartmentSaved(false)
@@ -488,6 +637,7 @@ export function UserDetailPage() {
                     variant="secondary"
                     className="w-fit"
                     disabled={
+                      isInactive ||
                       departmentsLoading ||
                       savingDepartment ||
                       departmentLoadError !== null ||
@@ -508,8 +658,153 @@ export function UserDetailPage() {
               </CardContent>
             </Card>
           </section>
+
+          <section className="grid gap-4 lg:grid-cols-2">
+            <Card>
+              <CardHeader>
+                <CardTitle>Employment</CardTitle>
+              </CardHeader>
+              <CardContent>
+                <form
+                  className="flex flex-col gap-4"
+                  onSubmit={handleProfileSubmit}
+                >
+                  <TextField
+                    label="Position"
+                    name="position"
+                    value={position}
+                    disabled={savingProfile || isInactive}
+                    onChange={(event) => {
+                      setPosition(event.target.value)
+                      setProfileSaved(false)
+                      setProfileError(null)
+                    }}
+                  />
+                  <TextField
+                    label="Employee number"
+                    name="employeeNumber"
+                    value={employeeNumber}
+                    disabled={savingProfile || isInactive}
+                    onChange={(event) => {
+                      setEmployeeNumber(event.target.value)
+                      setProfileSaved(false)
+                      setProfileError(null)
+                    }}
+                  />
+                  <DateField
+                    label="Start date"
+                    name="employmentStartDate"
+                    value={employmentStartDate}
+                    disabled={savingProfile || isInactive}
+                    onChange={(event) => {
+                      setEmploymentStartDate(event.target.value)
+                      setProfileSaved(false)
+                      setProfileError(null)
+                    }}
+                  />
+                  <Button
+                    type="submit"
+                    className="w-fit"
+                    disabled={savingProfile || isInactive}
+                  >
+                    {savingProfile ? 'Saving…' : 'Save employment'}
+                  </Button>
+                  {profileError ? (
+                    <Alert tone="error">{profileError}</Alert>
+                  ) : null}
+                  {profileSaved ? (
+                    <Alert tone="success">Employment details updated.</Alert>
+                  ) : null}
+                </form>
+              </CardContent>
+            </Card>
+
+            <Card>
+              <CardHeader>
+                <CardTitle>Offboarding</CardTitle>
+              </CardHeader>
+              <CardContent className="flex flex-col gap-4">
+                {offboardingError ? (
+                  <Alert tone="error">{offboardingError}</Alert>
+                ) : null}
+                {offboarding ? (
+                  <>
+                    <p className="m-0 text-sm text-muted-foreground">
+                      {formatDays(offboarding.payoutDays)} unused days
+                      {offboarding.estimatedPayoutZar != null
+                        ? ` · about ${formatZar(offboarding.estimatedPayoutZar)}`
+                        : offboarding.dailyRateZar == null
+                          ? ' · no daily rate on file'
+                          : ''}
+                    </p>
+                    {offboarding.balances.length > 0 ? (
+                      <ul className="m-0 list-none space-y-1 p-0 text-sm">
+                        {offboarding.balances.map((balance) => (
+                          <li key={balance.leaveType}>
+                            {balance.leaveType}:{' '}
+                            {balance.hasBalance
+                              ? `${formatDays(balance.available ?? 0)} available`
+                              : 'No limit'}
+                          </li>
+                        ))}
+                      </ul>
+                    ) : null}
+                  </>
+                ) : null}
+                {isInactive ? (
+                  <p className="m-0 text-sm text-muted-foreground">
+                    This person is inactive
+                    {person.deactivatedAt
+                      ? ` since ${person.deactivatedAt.slice(0, 10)}`
+                      : ''}
+                    . They cannot sign in.
+                  </p>
+                ) : isSelf ? (
+                  <p className="m-0 text-sm text-muted-foreground">
+                    You cannot deactivate your own account.
+                  </p>
+                ) : (
+                  <Button
+                    type="button"
+                    variant="destructive"
+                    className="w-fit"
+                    onClick={() => setConfirmDeactivate(true)}
+                  >
+                    Deactivate account
+                  </Button>
+                )}
+                {deactivateError ? (
+                  <Alert tone="error">{deactivateError}</Alert>
+                ) : null}
+              </CardContent>
+            </Card>
+          </section>
         </>
       ) : null}
+
+      <AlertDialog open={confirmDeactivate} onOpenChange={setConfirmDeactivate}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Deactivate this person?</AlertDialogTitle>
+            <AlertDialogDescription>
+              They keep their leave history and cannot sign in. This does not
+              delete the account.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={deactivating}>Cancel</AlertDialogCancel>
+            <AlertDialogAction
+              disabled={deactivating}
+              onClick={(event) => {
+                event.preventDefault()
+                void handleDeactivate()
+              }}
+            >
+              {deactivating ? 'Deactivating…' : 'Deactivate'}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </PageShell>
   )
 }

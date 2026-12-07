@@ -45,6 +45,7 @@ const TOTP_RESET_FALLBACK = IS_DEV
 const statusLabel = {
   active: 'Active',
   pending_verification: 'Pending verification',
+  inactive: 'Inactive',
 } as const
 
 function initials(name: string) {

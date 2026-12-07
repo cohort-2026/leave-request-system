@@ -58,6 +58,8 @@ type LeaveTypeForm = {
   isActive: boolean
   allowBackdate: boolean
   requiresDocumentAfterDays: number | ''
+  carryOverCap: number | ''
+  carryOverExpiryMonths: number | ''
 }
 
 function getErrorMessage(error: unknown, fallback: string) {
@@ -90,6 +92,8 @@ function emptyForm(): LeaveTypeForm {
     isActive: true,
     allowBackdate: false,
     requiresDocumentAfterDays: '',
+    carryOverCap: 0,
+    carryOverExpiryMonths: 0,
   }
 }
 
@@ -103,6 +107,8 @@ function leaveTypeForm(leaveType: CompanyLeaveType): LeaveTypeForm {
     isActive: leaveType.isActive,
     allowBackdate: leaveType.allowBackdate,
     requiresDocumentAfterDays: leaveType.requiresDocumentAfterDays ?? '',
+    carryOverCap: leaveType.carryOverCap ?? 0,
+    carryOverExpiryMonths: leaveType.carryOverExpiryMonths ?? 0,
   }
 }
 
@@ -153,6 +159,22 @@ function validateForm(form: LeaveTypeForm): string | null {
     !(LEAVE_TYPE_COLOURS as readonly string[]).includes(form.color)
   ) {
     return 'Choose a valid colour.'
+  }
+  if (
+    form.hasBalance &&
+    (form.carryOverCap === '' ||
+      typeof form.carryOverCap !== 'number' ||
+      form.carryOverCap < 0)
+  ) {
+    return 'Carry-over cap must be zero or more days.'
+  }
+  if (
+    form.hasBalance &&
+    (form.carryOverExpiryMonths === '' ||
+      !Number.isInteger(form.carryOverExpiryMonths) ||
+      form.carryOverExpiryMonths < 0)
+  ) {
+    return 'Carry-over expiry must be zero or more months.'
   }
   return null
 }
@@ -260,6 +282,10 @@ export function LeaveTypesPage() {
         form.requiresDocumentAfterDays === ''
           ? null
           : form.requiresDocumentAfterDays,
+      carryOverCap: form.hasBalance ? Number(form.carryOverCap) : 0,
+      carryOverExpiryMonths: form.hasBalance
+        ? Number(form.carryOverExpiryMonths)
+        : 0,
     }
 
     setSaving(true)
@@ -560,6 +586,57 @@ export function LeaveTypesPage() {
                     For example, 36 months for a three-year entitlement cycle.
                   </FieldDescription>
                 </Field>
+
+                <div className="grid gap-4 sm:grid-cols-2">
+                  <Field>
+                    <FieldLabel htmlFor="leave-type-carry-cap">
+                      Carry-over cap (days)
+                    </FieldLabel>
+                    <Input
+                      id="leave-type-carry-cap"
+                      name="carryOverCap"
+                      type="number"
+                      min={0}
+                      step={0.5}
+                      value={form.hasBalance ? form.carryOverCap : ''}
+                      disabled={saving || !form.hasBalance}
+                      onChange={(event) => {
+                        const value = event.target.value
+                        updateForm(
+                          'carryOverCap',
+                          value === '' ? '' : Number(value),
+                        )
+                      }}
+                    />
+                    <FieldDescription>
+                      Annual default is 5. Sick stays 0.
+                    </FieldDescription>
+                  </Field>
+                  <Field>
+                    <FieldLabel htmlFor="leave-type-carry-expiry">
+                      Carry expiry (months)
+                    </FieldLabel>
+                    <Input
+                      id="leave-type-carry-expiry"
+                      name="carryOverExpiryMonths"
+                      type="number"
+                      min={0}
+                      step={1}
+                      value={form.hasBalance ? form.carryOverExpiryMonths : ''}
+                      disabled={saving || !form.hasBalance}
+                      onChange={(event) => {
+                        const value = event.target.value
+                        updateForm(
+                          'carryOverExpiryMonths',
+                          value === '' ? '' : Number(value),
+                        )
+                      }}
+                    />
+                    <FieldDescription>
+                      Months after the cycle ends. Annual default is 6.
+                    </FieldDescription>
+                  </Field>
+                </div>
 
                 {!form.hasBalance ? (
                   <p className="m-0 rounded-lg bg-muted px-3 py-2 text-sm text-muted-foreground">

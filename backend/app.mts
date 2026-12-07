@@ -24,7 +24,8 @@ import { escalationsRouter } from "./routes/escalations.js";
 import { platformRouter } from "./routes/platform.js";
 import { delegationsRouter } from "./routes/delegations.js";
 import { notificationsRouter } from "./routes/notifications.js";
-import { accrualRouter, jobsRouter } from "./routes/jobs.js";
+import { cycleCloseRouter } from "./routes/cycle-close.js";
+import { accrualRouter, expiryRouter, jobsRouter } from "./routes/jobs.js";
 import { balancesRouter } from "./routes/balances.js";
 import { reportsRouter } from "./routes/reports.js";
 
@@ -64,6 +65,8 @@ app.use("/api/platform", platformRouter);
 app.use("/api/notifications", notificationsRouter);
 app.use("/api/internal/jobs", jobsRouter);
 app.use("/api/internal/accrual", accrualRouter);
+app.use("/api/internal/expiry", expiryRouter);
+app.use("/api/admin/cycle-close", cycleCloseRouter);
 app.use("/api/balances", balancesRouter);
 app.use("/api/reports", reportsRouter);
 

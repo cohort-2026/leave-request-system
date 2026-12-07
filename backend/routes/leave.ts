@@ -59,6 +59,7 @@ import {
 import { ensureZaHolidaysForCompany } from "../leave/seedZaHolidays.js";
 import { requireAuth, requireRole } from "../middleware/auth.js";
 import { requireCompanyId, sameCompanyId } from "../tenancy.js";
+import { getSickPatternCount, isSickPattern } from "../leave/sickPattern.js";
 
 export const leaveRouter = Router();
 export const teamRouter = Router();
@@ -2487,12 +2488,23 @@ teamRouter.get(
           dateInSast(row.submitted_at),
           today,
         );
+        const sickPatternCount =
+          row.leave_type.toLowerCase() === "sick"
+            ? await getSickPatternCount(
+                pool,
+                row.company_id,
+                row.employee_user_id,
+                today,
+              )
+            : 0;
 
         return {
           ...toQueueItem(row),
           balanceAfter,
           clashCount,
           warnings,
+          sickPatternCount,
+          sickPatternAlert: isSickPattern(sickPatternCount),
           waitingWorkingDays,
           escalationDue:
             row.escalate_after_days > 0 &&
@@ -2597,12 +2609,23 @@ leaveRouter.get(
       endDate: request.end_date,
       excludeRequestId: request.id,
     });
+    const sickPatternCount =
+      request.leave_type.toLowerCase() === "sick"
+        ? await getSickPatternCount(
+            pool,
+            companyId,
+            request.employee_user_id,
+            todayInSast(),
+          )
+        : 0;
     res.json({
       ...toQueueItem(request),
       ...toMyLeaveItem(detail),
       events,
       approvalSteps,
       warnings,
+      sickPatternCount,
+      sickPatternAlert: isSickPattern(sickPatternCount),
       isOwner,
       hasStarted,
       canWithdraw,

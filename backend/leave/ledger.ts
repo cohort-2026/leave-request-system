@@ -94,6 +94,7 @@ export async function insertBalanceEntry(
     kind: BalanceEntryKind;
     days: number;
     effectiveOn: string;
+    expiresOn?: string | null;
     note?: string | null;
     createdByUserId?: number | null;
   },
@@ -108,23 +109,28 @@ export async function insertBalanceEntry(
          kind,
          days,
          effective_on,
+         expires_on,
          note,
          created_by_user_id
        )
-       VALUES ($1, $2, $3, $4, $5, $6, $7)`,
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
       [
         input.companyId,
         input.balanceId,
         input.kind,
         days,
         input.effectiveOn,
+        input.expiresOn ?? null,
         input.note ?? null,
         input.createdByUserId ?? null,
       ],
     );
     return (result.rowCount ?? 0) > 0;
   } catch (error) {
-    if (isUniqueViolation(error) && input.kind === "accrual") {
+    if (
+      isUniqueViolation(error) &&
+      (input.kind === "accrual" || input.kind === "expire")
+    ) {
       return false;
     }
     throw error;
