@@ -10,6 +10,10 @@ import {
 } from "../leave/reviewerAccess.js";
 import { listBalances } from "../leave/balances.js";
 import { ensureZaHolidaysForCompany } from "../leave/seedZaHolidays.js";
+import {
+  SICK_PATTERN_THRESHOLD,
+  sickPatternWindowStart,
+} from "../leave/sickPattern.js";
 import { todayInSast } from "../leave/todayInSast.js";
 import { requireAuth, requireRole } from "../middleware/auth.js";
 import { requireCompanyId } from "../tenancy.js";
@@ -454,9 +458,7 @@ async function loadSickPatternAlerts(
   companyId: number,
   today: string,
 ): Promise<Array<{ id: string; employeeName: string; sickCount: number }>> {
-  const windowStart = new Date(`${today}T00:00:00.000Z`);
-  windowStart.setUTCDate(windowStart.getUTCDate() - 56);
-  const windowStartText = windowStart.toISOString().slice(0, 10);
+  const windowStartText = sickPatternWindowStart(today);
   const result = await pool.query<SickPatternRow>(
     `SELECT
        employee.id,
@@ -476,9 +478,9 @@ async function loadSickPatternAlerts(
        AND request.start_date >= $2::DATE
        AND request.start_date <= $3::DATE
      GROUP BY employee.id, employee.display_name, employee.email
-     HAVING COUNT(request.id) > 2
+     HAVING COUNT(request.id) > $4
      ORDER BY COUNT(request.id) DESC, display_name, employee.id`,
-    [companyId, windowStartText, today],
+    [companyId, windowStartText, today, SICK_PATTERN_THRESHOLD],
   );
   return result.rows.map((row) => ({
     id: String(row.id),

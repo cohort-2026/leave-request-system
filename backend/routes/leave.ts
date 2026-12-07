@@ -2489,7 +2489,7 @@ teamRouter.get(
           today,
         );
         const sickPatternCount =
-          row.leave_type.toLocaleLowerCase() === "sick"
+          row.leave_type.toLowerCase() === "sick"
             ? await getSickPatternCount(
                 pool,
                 row.company_id,
@@ -2610,7 +2610,7 @@ leaveRouter.get(
       excludeRequestId: request.id,
     });
     const sickPatternCount =
-      request.leave_type.toLocaleLowerCase() === "sick"
+      request.leave_type.toLowerCase() === "sick"
         ? await getSickPatternCount(
             pool,
             companyId,
