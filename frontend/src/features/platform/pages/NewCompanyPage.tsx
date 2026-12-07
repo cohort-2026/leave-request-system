@@ -17,7 +17,8 @@ export function NewCompanyPage() {
     <PageShell title="New company" eyebrow="Platform">
       <div className="grid max-w-3xl gap-5">
         <p className="text-sm leading-6 text-muted-foreground">
-          Creates the company and the first company admin.
+          Creates the company and the first company admin. Billing stays
+          simulated until a live provider is added.
         </p>
 
         <Card className="border-border/70 shadow-sm">
@@ -47,14 +48,26 @@ export function NewCompanyPage() {
                 htmlFor="companyName"
               >
                 Company name
-                <Input id="companyName" name="companyName" />
+                <Input
+                  id="companyName"
+                  name="companyName"
+                  autoComplete="organization"
+                  placeholder="Acme"
+                />
               </label>
               <label
                 className="grid gap-2 text-sm font-medium"
                 htmlFor="adminEmail"
               >
                 First admin email
-                <Input id="adminEmail" type="email" name="adminEmail" />
+                <Input
+                  id="adminEmail"
+                  type="email"
+                  name="adminEmail"
+                  autoComplete="email"
+                  autoCapitalize="none"
+                  placeholder="admin@acme.com"
+                />
               </label>
 
               <div className="flex flex-col-reverse gap-3 border-t border-border/70 pt-5 sm:flex-row sm:justify-end">
