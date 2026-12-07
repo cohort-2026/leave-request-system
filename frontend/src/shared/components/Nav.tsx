@@ -4,6 +4,7 @@ import {
   CalendarDays,
   CalendarRange,
   CalendarSync,
+  ChartColumn,
   ClipboardCheck,
   House,
   Link2,
@@ -44,6 +45,7 @@ const adminPrimary: NavItem[] = [
   { to: paths.adminDepartments, label: 'Departments', icon: Building2 },
   { to: paths.adminLeaveTypes, label: 'Leave types', icon: CalendarRange },
   { to: paths.adminRules, label: 'Rules', icon: ClipboardCheck },
+  { to: paths.adminReports, label: 'Reports', icon: ChartColumn },
   {
     to: paths.adminCalendarSettings,
     label: 'Week and holidays',

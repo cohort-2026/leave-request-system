@@ -38,6 +38,7 @@ import { UsersPage } from '../../features/people/pages/UsersPage'
 import { CompaniesPage } from '../../features/platform/pages/CompaniesPage'
 import { NewCompanyPage } from '../../features/platform/pages/NewCompanyPage'
 import { PricingPage } from '../../features/marketing/pages/PricingPage'
+import { ReportsPage } from '../../features/reports/pages/ReportsPage'
 import { paths } from '../../shared/constants/paths'
 
 export const router = createBrowserRouter([
@@ -117,6 +118,7 @@ export const router = createBrowserRouter([
                   { path: paths.adminOnboarding, element: <OnboardingLinkPage /> },
                   { path: paths.adminBranding, element: <BrandingPage /> },
                   { path: paths.adminSso, element: <SsoSettingsPage /> },
+                  { path: paths.adminReports, element: <ReportsPage /> },
                 ],
               },
               {
