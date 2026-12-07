@@ -40,6 +40,12 @@ export type HomeLiabilitySummary = {
   employeeCount?: number | null
 }
 
+export type HomeSickPatternAlert = {
+  id: string | number
+  employeeName: string
+  sickCount: number
+}
+
 export type HomeSummary = {
   balances: LeaveBalance[]
   pendingCount: number
@@ -56,6 +62,7 @@ export type HomeSummary = {
   companyAwayToday?: HomeAwayPerson[]
   liability?: HomeLiabilitySummary | null
   waitingForHr?: HomeQueueItem[]
+  sickPatternAlerts?: HomeSickPatternAlert[]
 }
 
 export async function getHomeSummary(): Promise<HomeSummary> {

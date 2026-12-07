@@ -289,6 +289,11 @@ export function TeamQueuePage() {
                                   Escalation due
                                 </Badge>
                               ) : null}
+                              {item.sickPatternAlert ? (
+                                <Badge variant="destructive">
+                                  Sick pattern: {item.sickPatternCount} in 8 weeks
+                                </Badge>
+                              ) : null}
                               <Badge variant="secondary">
                                 Balance after:{' '}
                                 {item.balanceAfter == null
