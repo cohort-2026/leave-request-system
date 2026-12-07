@@ -236,6 +236,14 @@ authRouter.post("/login", async (req, res) => {
     `SELECT id, email, password_hash, role, display_name, status, company_name, company_id
      FROM users
      WHERE lower(email) = lower($1)
+       AND (
+         users.company_id IS NULL
+         OR EXISTS (
+           SELECT 1 FROM companies
+           WHERE companies.id = users.company_id
+             AND companies.status = 'active'
+         )
+       )
      ORDER BY company_name NULLS LAST, id`,
     [email],
   );
@@ -456,6 +464,7 @@ authRouter.patch("/me", requireAuth, async (req, res) => {
     status: user.status,
     company_name: user.company_name,
     company_id: user.company_id,
+    company_status: req.user!.company_status,
   };
   res.json(toPublicUser(user));
 });

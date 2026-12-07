@@ -17,6 +17,7 @@ export type AuthedUser = {
   status: string;
   company_name: string | null;
   company_id: number | null;
+  company_status: string | null;
 };
 
 declare global {
@@ -48,11 +49,13 @@ export async function requireAuth(
       | "status"
       | "company_name"
       | "company_id"
-    >
+    > & { company_status: string | null }
   >(
-    `SELECT id, email, role, display_name, status, company_name, company_id
+    `SELECT users.id, users.email, users.role, users.display_name, users.status,
+            users.company_name, users.company_id, companies.status AS company_status
      FROM users
-     WHERE id = $1
+     LEFT JOIN companies ON companies.id = users.company_id
+     WHERE users.id = $1
      LIMIT 1`,
     [userId],
   );
@@ -60,6 +63,11 @@ export async function requireAuth(
 
   if (!user) {
     res.status(401).json({ error: NOT_SIGNED_IN });
+    return;
+  }
+
+  if (user.company_status === "suspended") {
+    res.status(403).json({ error: "This company account is suspended" });
     return;
   }
 
@@ -71,6 +79,7 @@ export async function requireAuth(
     status: user.status,
     company_name: user.company_name,
     company_id: user.company_id,
+    company_status: user.company_status,
   };
 
   next();
