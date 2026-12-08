@@ -8,6 +8,9 @@
 | `POST /api/auth/register` | Anyone (no login). Always **400**; open staff signup is closed. |
 | `GET /api/billing/plans` | Anyone (no login). Public ZAR catalog. Starter is selectable; Growth and Business are `comingSoon`. |
 | `GET /api/platform/companies` | `platform` only. Returns company status, subscription plan/status, seat limit, and seats used (active + pending_verification company users); does not return leave data. |
+| `POST /api/platform/companies` | `platform` only. Creates a company and pending-verification company admin, then emails the verification link. Defaults to a 14-day Starter trial; `skipTrial: true` activates the selected public plan without payment. |
+| `PATCH /api/platform/companies/:id` | `platform` only. Sets company `status` to `active` or `suspended`. Suspended-company users are denied login and authenticated app access with 403. |
+| `PATCH /api/platform/companies/:id/plan` | `platform` only. Assigns a public plan without checkout or payment. |
 | `POST /api/companies/signup` | Anyone (no login). Creates a payment checkout, not a company. |
 | `POST /api/companies/signup/mock-pay` | Anyone (no login), local only. Completes checkout and creates the company admin. No session cookie. |
 | `POST /api/auth/onboard` | Anyone (no login). Token must be an active company invite. Creates `staff` in that company only. Optional body fields: `employeeNumber`, `position`, `employmentStartDate` (`YYYY-MM-DD`), `departmentId` (same-company department). Missing start date uses today in SAST. |
