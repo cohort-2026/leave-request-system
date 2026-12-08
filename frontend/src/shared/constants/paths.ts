@@ -32,6 +32,7 @@ export const paths = {
   adminCalendarSettings: '/admin/calendar-settings',
   adminBlocks: '/admin/blocks',
   adminOnboarding: '/admin/onboarding',
+  adminScim: '/admin/scim',
   adminBranding: '/admin/branding',
   adminSso: '/admin/sso',
   adminReports: '/admin/reports',
