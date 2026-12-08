@@ -22,6 +22,7 @@ import type { WorkingDayFlags } from "../leave/workingDays.js";
 import { ensureZaHolidaysForCompany, insertZaHolidays } from "../leave/seedZaHolidays.js";
 import { isZaHolidayYear, zaPublicHolidays } from "../leave/zaHolidays.js";
 import { requireAuth, requireRole } from "../middleware/auth.js";
+import { newScimToken } from "../scim/tokens.js";
 import {
   disableOnboardingLink,
   getActiveOnboardingLink,
@@ -1767,6 +1768,79 @@ companiesRouter.get(
 );
 
 companiesRouter.post(
+  "/current/scim-token",
+  requireAuth,
+  requireRole("company_admin"),
+  async (req, res) => {
+    const companyId = requireCompanyId(req.user, res);
+    if (companyId === null) {
+      return;
+    }
+
+    const { token, hash } = newScimToken();
+    const result = await pool.query<{ created_at: Date }>(
+      `INSERT INTO company_scim_tokens (company_id, token_hash)
+       VALUES ($1, $2)
+       ON CONFLICT (company_id) DO UPDATE
+       SET token_hash = EXCLUDED.token_hash,
+           created_at = NOW()
+       RETURNING created_at`,
+      [companyId, hash],
+    );
+    res.setHeader("Cache-Control", "no-store");
+    res.status(201).json({
+      token,
+      createdAt: result.rows[0].created_at.toISOString(),
+    });
+  },
+);
+
+companiesRouter.get(
+  "/current/scim-token",
+  requireAuth,
+  requireRole("company_admin"),
+  async (req, res) => {
+    const companyId = requireCompanyId(req.user, res);
+    if (companyId === null) {
+      return;
+    }
+
+    const result = await pool.query<{ created_at: Date }>(
+      `SELECT created_at
+       FROM company_scim_tokens
+       WHERE company_id = $1
+       LIMIT 1`,
+      [companyId],
+    );
+    const row = result.rows[0];
+    res.setHeader("Cache-Control", "no-store");
+    res.json({
+      configured: Boolean(row),
+      createdAt: row?.created_at.toISOString() ?? null,
+    });
+  },
+);
+
+companiesRouter.delete(
+  "/current/scim-token",
+  requireAuth,
+  requireRole("company_admin"),
+  async (req, res) => {
+    const companyId = requireCompanyId(req.user, res);
+    if (companyId === null) {
+      return;
+    }
+
+    await pool.query(
+      `DELETE FROM company_scim_tokens WHERE company_id = $1`,
+      [companyId],
+    );
+    res.setHeader("Cache-Control", "no-store");
+    res.json({ ok: true, configured: false });
+  },
+);
+
+companiesRouter.get(
   "/current/onboarding-link",
   requireAuth,
   requireRole("company_admin"),
