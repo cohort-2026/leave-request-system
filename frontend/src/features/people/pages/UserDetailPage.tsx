@@ -10,6 +10,7 @@ import {
 } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Progress } from '@/components/ui/progress'
+import { Textarea } from '@/components/ui/textarea'
 import { PageShell } from '../../../app/layouts/PageShell'
 import { useAuth } from '../../../app/providers/useAuth'
 import { Alert, DateField, Select, TextField } from '../../../shared/components'
@@ -37,6 +38,7 @@ import {
 } from '../departmentsApi'
 import {
   ASSIGNABLE_ROLES,
+  adjustPersonBalance,
   deactivateCompanyUser,
   getCompanyUser,
   getOffboarding,
@@ -137,6 +139,13 @@ export function UserDetailPage() {
   const [confirmDeactivate, setConfirmDeactivate] = useState(false)
   const [deactivating, setDeactivating] = useState(false)
   const [deactivateError, setDeactivateError] = useState<string | null>(null)
+  const [adjustDialogOpen, setAdjustDialogOpen] = useState(false)
+  const [adjustBalance, setAdjustBalance] = useState<LeaveBalance | null>(null)
+  const [adjustDays, setAdjustDays] = useState('')
+  const [adjustReason, setAdjustReason] = useState('')
+  const [adjusting, setAdjusting] = useState(false)
+  const [adjustError, setAdjustError] = useState<string | null>(null)
+  const [adjustSaved, setAdjustSaved] = useState(false)
 
   useEffect(() => {
     let cancelled = false
@@ -359,6 +368,63 @@ export function UserDetailPage() {
     }
   }
 
+  function openBalanceAdjustment(balance: LeaveBalance) {
+    setAdjustBalance(balance)
+    setAdjustDays('')
+    setAdjustReason('')
+    setAdjustError(null)
+    setAdjustSaved(false)
+    setAdjustDialogOpen(true)
+  }
+
+  async function handleBalanceAdjustment(event: FormEvent) {
+    event.preventDefault()
+    if (id === null || !adjustBalance?.leaveTypeId) return
+
+    const days = Number(adjustDays)
+    if (!Number.isFinite(days) || days === 0) {
+      setAdjustError('Enter a non-zero number of days.')
+      return
+    }
+    if (!adjustReason.trim()) {
+      setAdjustError('Enter a reason for the adjustment.')
+      return
+    }
+
+    setAdjusting(true)
+    setAdjustError(null)
+    setAdjustSaved(false)
+    try {
+      await adjustPersonBalance(id, {
+        typeId: adjustBalance.leaveTypeId,
+        days,
+        reason: adjustReason,
+      })
+      const body = await apiRequest<unknown>(`/api/users/${id}/balances`)
+      const rows = Array.isArray(body)
+        ? body
+        : isRecord(body) && Array.isArray(body.balances)
+          ? body.balances
+          : null
+      if (!rows) throw new Error('Unexpected balance response.')
+      setBalanceResult({
+        userId: id,
+        balances: rows.map(mapPersonBalance),
+        error: null,
+      })
+      setAdjustSaved(true)
+      setAdjustDialogOpen(false)
+    } catch (err: unknown) {
+      setAdjustError(
+        err instanceof ApiError
+          ? err.message
+          : 'Could not adjust this leave balance.',
+      )
+    } finally {
+      setAdjusting(false)
+    }
+  }
+
   async function handleDeactivate() {
     if (id === null || !person) return
     setDeactivating(true)
@@ -460,6 +526,9 @@ export function UserDetailPage() {
                 Entitlement, leave taken, pending requests, and available days.
               </p>
             </div>
+            {adjustSaved ? (
+              <Alert tone="success">Leave balance adjusted.</Alert>
+            ) : null}
             {balancesLoading ? (
               <p className="text-sm text-muted-foreground">
                 Loading leave balances…
@@ -539,6 +608,18 @@ export function UserDetailPage() {
                               </p>
                             </div>
                           ) : null}
+                          {balance.hasBalance && balance.leaveTypeId ? (
+                            <div className="col-span-2 pt-1">
+                              <Button
+                                type="button"
+                                variant="outline"
+                                size="sm"
+                                onClick={() => openBalanceAdjustment(balance)}
+                              >
+                                Adjust balance
+                              </Button>
+                            </div>
+                          ) : null}
                         </CardContent>
                       </Card>
                     )
@@ -547,6 +628,62 @@ export function UserDetailPage() {
               )
             ) : null}
           </section>
+
+          <AlertDialog
+            open={adjustDialogOpen}
+            onOpenChange={setAdjustDialogOpen}
+          >
+            <AlertDialogContent>
+              <form className="grid gap-4" onSubmit={handleBalanceAdjustment}>
+                <AlertDialogHeader>
+                  <AlertDialogTitle>
+                    Adjust {adjustBalance?.leaveType ?? 'leave'} balance
+                  </AlertDialogTitle>
+                  <AlertDialogDescription>
+                    Use a positive number to add days or a negative number to
+                    remove days.
+                  </AlertDialogDescription>
+                </AlertDialogHeader>
+                <TextField
+                  label="Days"
+                  name="adjust-days"
+                  id="adjust-days"
+                  type="number"
+                  step="0.1"
+                  value={adjustDays}
+                  disabled={adjusting}
+                  onChange={(event) => {
+                    setAdjustDays(event.target.value)
+                    setAdjustError(null)
+                  }}
+                />
+                <label className="field" htmlFor="adjust-reason">
+                  Reason
+                  <Textarea
+                    id="adjust-reason"
+                    name="adjust-reason"
+                    rows={3}
+                    maxLength={500}
+                    value={adjustReason}
+                    disabled={adjusting}
+                    onChange={(event) => {
+                      setAdjustReason(event.target.value)
+                      setAdjustError(null)
+                    }}
+                  />
+                </label>
+                {adjustError ? <Alert tone="error">{adjustError}</Alert> : null}
+                <AlertDialogFooter>
+                  <AlertDialogCancel disabled={adjusting}>
+                    Cancel
+                  </AlertDialogCancel>
+                  <Button type="submit" disabled={adjusting}>
+                    {adjusting ? 'Saving…' : 'Adjust balance'}
+                  </Button>
+                </AlertDialogFooter>
+              </form>
+            </AlertDialogContent>
+          </AlertDialog>
 
           <section
             aria-labelledby="person-settings-heading"

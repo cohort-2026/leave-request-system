@@ -83,3 +83,16 @@ export function deactivateCompanyUser(id: number) {
 export function getOffboarding(id: number) {
   return apiRequest<OffboardingSummary>(`/api/users/${id}/offboarding`)
 }
+
+export function adjustPersonBalance(
+  id: number,
+  input: { typeId: number; days: number; reason: string },
+) {
+  return apiRequest<{ balance: unknown }>(
+    `/api/users/${id}/balance-adjustments`,
+    {
+      method: 'POST',
+      body: JSON.stringify(input),
+    },
+  )
+}
