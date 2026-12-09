@@ -1,7 +1,14 @@
-import { Router } from "express";
+import {
+  Router,
+  type NextFunction,
+  type Request,
+  type Response,
+} from "express";
+import type { PoolClient } from "pg";
 import bcrypt from "bcrypt";
 import multer from "multer";
 import { PLAN_COMING_SOON } from "../billing/catalog.js";
+import { parseStaffImportCsv, CsvParseError } from "../companies/csvImport.js";
 import {
   applyDepartmentRoster,
   isDepartmentNameConflict,
@@ -18,6 +25,8 @@ import {
   mockPayAllowed,
 } from "../companies/signup.js";
 import { pool } from "../db.js";
+import { grantDefaultBalances } from "../leave/balances.js";
+import { todayInSast } from "../leave/todayInSast.js";
 import type { WorkingDayFlags } from "../leave/workingDays.js";
 import { ensureZaHolidaysForCompany, insertZaHolidays } from "../leave/seedZaHolidays.js";
 import { isZaHolidayYear, zaPublicHolidays } from "../leave/zaHolidays.js";
@@ -30,6 +39,7 @@ import {
 } from "../onboarding/index.js";
 import { toPublicUser, type UserRow } from "../session.js";
 import { NOT_IN_COMPANY, requireCompanyId } from "../tenancy.js";
+import { issueResetToken, sendResetEmail } from "../password-reset/index.js";
 import {
   issueVerificationToken,
   sendVerificationEmail,
@@ -60,6 +70,40 @@ const logoUpload = multer({
   storage: multer.memoryStorage(),
   limits: { fileSize: MAX_LOGO_BYTES, files: 1 },
 });
+
+const staffCsvUpload = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: 2_000_000, files: 1 },
+}).single("file");
+
+function uploadStaffCsv(
+  req: Request,
+  res: Response,
+  next: NextFunction,
+): void {
+  staffCsvUpload(req, res, (error: unknown) => {
+    if (error instanceof multer.MulterError) {
+      res
+        .status(error.code === "LIMIT_FILE_SIZE" ? 413 : 400)
+        .json({ error: error.message });
+      return;
+    }
+    if (error) {
+      next(error);
+      return;
+    }
+    next();
+  });
+}
+
+function csvCell(
+  headers: string[],
+  fields: string[],
+  name: string,
+): string {
+  const index = headers.indexOf(name);
+  return index < 0 ? "" : (fields[index] ?? "").trim();
+}
 
 function asHexColor(value: unknown): string | null {
   if (typeof value !== "string") return null;
@@ -1741,6 +1785,177 @@ companiesRouter.get(
     );
 
     res.json({ users: result.rows.map(toPublicUser) });
+  },
+);
+
+companiesRouter.post(
+  "/current/import",
+  requireAuth,
+  requireRole("company_admin"),
+  uploadStaffCsv,
+  async (req, res) => {
+    const companyId = requireCompanyId(req.user, res);
+    if (companyId === null) {
+      return;
+    }
+    if (!req.file) {
+      res.status(400).json({ error: "CSV file required in multipart field 'file'" });
+      return;
+    }
+
+    let csv: ReturnType<typeof parseStaffImportCsv>;
+    try {
+      csv = parseStaffImportCsv(req.file.buffer.toString("utf8"));
+    } catch (error) {
+      if (error instanceof CsvParseError) {
+        res.status(400).json({
+          error: error.message,
+          row: error.rowNumber,
+        });
+        return;
+      }
+      throw error;
+    }
+
+    const company = await pool.query<{
+      name: string;
+      sso_enabled: boolean;
+    }>(
+      `SELECT companies.name,
+              COALESCE(company_oidc_settings.enabled, false) AS sso_enabled
+       FROM companies
+       LEFT JOIN company_oidc_settings
+         ON company_oidc_settings.company_id = companies.id
+       WHERE companies.id = $1`,
+      [companyId],
+    );
+    const companyRow = company.rows[0];
+    if (!companyRow) {
+      res.status(403).json({ error: NOT_IN_COMPANY });
+      return;
+    }
+
+    const rows: Array<{
+      row: number;
+      email: string | null;
+      status: "created" | "skipped" | "failed";
+      message?: string;
+      warning?: string;
+    }> = [];
+    const emailIndex = csv.headers.indexOf("email");
+
+    for (const record of csv.rows) {
+      const email = (record.fields[emailIndex] ?? "").trim().toLowerCase();
+      const fail = (message: string) => {
+        rows.push({
+          row: record.rowNumber,
+          email: email || null,
+          status: "failed",
+          message,
+        });
+      };
+
+      if (!email || email.length > MAX_EMAIL_LEN || !EMAIL_RE.test(email)) {
+        fail("Invalid or missing email");
+        continue;
+      }
+
+      const firstName = csvCell(csv.headers, record.fields, "first_name");
+      const lastName = csvCell(csv.headers, record.fields, "last_name");
+      const phone = csvCell(csv.headers, record.fields, "phone");
+      const requestedRole = csvCell(csv.headers, record.fields, "role");
+      const role = requestedRole || "staff";
+
+      if (role !== "staff" && role !== "manager") {
+        fail("Role must be staff or manager");
+        continue;
+      }
+      if (firstName.length > 120 || lastName.length > 120 || phone.length > 40) {
+        fail("Name or phone value is too long");
+        continue;
+      }
+
+      let client: PoolClient | null = null;
+      let userId: number | null = null;
+      try {
+        client = await pool.connect();
+        await client.query("BEGIN");
+        const inserted = await client.query<{ id: number }>(
+          `INSERT INTO users (
+             email, password_hash, role, status, display_name, company_name,
+             company_id, first_name, last_name, phone, employment_start_date
+           )
+           VALUES ($1, NULL, $2, $3, $4, $5, $6, $7, $8, $9, $10::date)
+           ON CONFLICT DO NOTHING
+           RETURNING id`,
+          [
+            email,
+            role,
+            companyRow.sso_enabled ? "active" : "pending_verification",
+            `${firstName} ${lastName}`.trim() || email,
+            companyRow.name,
+            companyId,
+            firstName || null,
+            lastName || null,
+            phone || null,
+            todayInSast(),
+          ],
+        );
+
+        if (inserted.rows[0]) {
+          userId = inserted.rows[0].id;
+          await grantDefaultBalances(userId, companyId, client);
+        }
+        await client.query("COMMIT");
+      } catch (error) {
+        if (client) {
+          try {
+            await client.query("ROLLBACK");
+          } catch (rollbackError) {
+            console.error("CSV staff import rollback failed", rollbackError);
+          }
+        }
+        console.error("CSV staff import row failed", error);
+        fail("Could not create user");
+        continue;
+      } finally {
+        client?.release();
+      }
+
+      if (userId === null) {
+        rows.push({
+          row: record.rowNumber,
+          email,
+          status: "skipped",
+          message: "Email already belongs to a user in this company",
+        });
+        continue;
+      }
+
+      const outcome: (typeof rows)[number] = {
+        row: record.rowNumber,
+        email,
+        status: "created",
+      };
+      if (!companyRow.sso_enabled) {
+        try {
+          const token = await issueResetToken(userId);
+          await sendResetEmail(email, token);
+        } catch (error) {
+          console.error("CSV staff import set-password email failed", error);
+          outcome.warning =
+            "Account created, but the set-password email could not be sent; the user can request a password reset.";
+        }
+      }
+      rows.push(outcome);
+    }
+
+    res.status(200).json({
+      created: rows.filter((row) => row.status === "created").length,
+      skipped: rows.filter((row) => row.status === "skipped").length,
+      failed: rows.filter((row) => row.status === "failed").length,
+      rows,
+    });
   },
 );
 
