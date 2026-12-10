@@ -314,7 +314,10 @@ authRouter.post("/login", async (req, res) => {
 
   const matchingUsers: AuthUserRow[] = [];
   for (const candidate of result.rows) {
-    if (await bcrypt.compare(password, candidate.password_hash)) {
+    if (
+      candidate.password_hash &&
+      (await bcrypt.compare(password, candidate.password_hash))
+    ) {
       matchingUsers.push(candidate);
     }
   }
@@ -594,10 +597,9 @@ authRouter.post("/change-password", requireAuth, async (req, res) => {
     return;
   }
 
-  const currentMatches = await bcrypt.compare(
-    currentPassword,
-    user.password_hash,
-  );
+  const currentMatches =
+    user.password_hash !== null &&
+    (await bcrypt.compare(currentPassword, user.password_hash));
   if (!currentMatches) {
     res.status(400).json({ error: CHANGE_PASSWORD_BAD });
     return;
