@@ -619,7 +619,9 @@ export function UserDetailPage() {
                               </p>
                             </div>
                           ) : null}
-                          {balance.hasBalance && balance.leaveTypeId ? (
+                          {session?.role === 'company_admin' &&
+                          balance.hasBalance &&
+                          balance.leaveTypeId ? (
                             <div className="col-span-2 pt-1">
                               <Button
                                 type="button"
