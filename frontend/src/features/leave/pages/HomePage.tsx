@@ -28,7 +28,12 @@ import {
 import { Progress } from '../../../components/ui/progress'
 import { Skeleton } from '../../../components/ui/skeleton'
 import { ApiError } from '../../../services/api'
-import { paths, teamReviewPath } from '../../../shared/constants/paths'
+import {
+  leaveBalancePath,
+  leavePolicyPath,
+  paths,
+  teamReviewPath,
+} from '../../../shared/constants/paths'
 import { StatusBadge } from '../../../shared/components/StatusBadge'
 import { approveTeamRequest } from '../leaveApi'
 import { getLeaveBalances, type LeaveBalance } from '../balancesApi'
@@ -158,10 +163,15 @@ function BalanceCard({ balance }: { balance: LeaveBalance }) {
   const progress = showProgress
     ? (committed / balance.entitled) * 100
     : 0
+  const href = balance.leaveTypeId
+    ? leaveBalancePath(balance.leaveTypeId)
+    : null
 
-  return (
+  const card = (
     <Card
-      className={`shadow-sm [--card-spacing:--spacing(5)] ${styles.card}`}
+      className={`shadow-sm [--card-spacing:--spacing(5)] ${styles.card} ${
+        href ? 'transition-shadow hover:shadow-md' : ''
+      }`}
       data-leave-type={balance.leaveType}
     >
       <CardContent className="grid gap-4">
@@ -210,6 +220,17 @@ function BalanceCard({ balance }: { balance: LeaveBalance }) {
         ) : null}
       </CardContent>
     </Card>
+  )
+
+  if (!href) return card
+  return (
+    <Link
+      to={href}
+      className="block rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+      aria-label={`${balance.leaveType} balance details`}
+    >
+      {card}
+    </Link>
   )
 }
 
@@ -435,7 +456,13 @@ function QuickApproveQueue({
   )
 }
 
-function StaffBriefing({ briefing }: { briefing: HomeSummary }) {
+function StaffBriefing({
+  briefing,
+  policyTypeId,
+}: {
+  briefing: HomeSummary
+  policyTypeId: number | null
+}) {
   return (
     <div className="grid gap-4 lg:grid-cols-[minmax(0,1.3fr)_minmax(18rem,0.7fr)]">
       <Card>
@@ -479,16 +506,49 @@ function StaffBriefing({ briefing }: { briefing: HomeSummary }) {
               <EmptyMessage>There are no updates to share.</EmptyMessage>
             ) : (
               <ItemGroup>
-                {briefing.goodToKnow.map((note, index) => (
-                  <Item key={`${note}-${index}`} variant="muted">
+                {briefing.goodToKnow.map((note, index) => {
+                  const text = typeof note === 'string' ? note : note.text
+                  const typeId =
+                    typeof note === 'string' ? undefined : note.leaveTypeId
+                  return (
+                    <Item key={`${text}-${index}`} variant="muted">
+                      <ItemMedia>
+                        <Info className="size-4 text-muted-foreground" />
+                      </ItemMedia>
+                      <ItemContent>
+                        {typeId ? (
+                          <ItemDescription>
+                            <Link
+                              to={leavePolicyPath(typeId)}
+                              className="text-foreground underline-offset-4 hover:underline"
+                            >
+                              {text}
+                            </Link>
+                          </ItemDescription>
+                        ) : (
+                          <ItemDescription>{text}</ItemDescription>
+                        )}
+                      </ItemContent>
+                    </Item>
+                  )
+                })}
+                {policyTypeId ? (
+                  <Item variant="muted">
                     <ItemMedia>
                       <Info className="size-4 text-muted-foreground" />
                     </ItemMedia>
                     <ItemContent>
-                      <ItemDescription>{note}</ItemDescription>
+                      <ItemDescription>
+                        <Link
+                          to={leavePolicyPath(policyTypeId)}
+                          className="font-medium text-primary underline-offset-4 hover:underline"
+                        >
+                          Read the leave policy
+                        </Link>
+                      </ItemDescription>
                     </ItemContent>
                   </Item>
-                ))}
+                ) : null}
               </ItemGroup>
             )}
           </CardContent>
@@ -800,6 +860,12 @@ export function HomePage() {
 
   const isStaff = session.role === 'staff'
   const isManager = session.role === 'manager'
+  const policyTypeId =
+    balances.find(
+      (row) => row.leaveType.trim().toLowerCase() === 'annual' && row.leaveTypeId,
+    )?.leaveTypeId ??
+    balances.find((row) => row.leaveTypeId)?.leaveTypeId ??
+    null
   const title = isStaff
     ? 'Your leave'
     : isManager
@@ -836,7 +902,7 @@ export function HomePage() {
 
       {!briefingMissing && briefing && !loading ? (
         isStaff ? (
-          <StaffBriefing briefing={briefing} />
+          <StaffBriefing briefing={briefing} policyTypeId={policyTypeId} />
         ) : isManager ? (
           <ManagerBriefing
             briefing={briefing}
@@ -869,9 +935,9 @@ export function HomePage() {
           <BalanceSkeletons />
         ) : balances.length > 0 ? (
           <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
-            {balances.map((balance) => (
+            {balances.map((balance, index) => (
               <BalanceCard
-                key={`${balance.leaveTypeId ?? 'type'}-${balance.leaveType}`}
+                key={`${balance.leaveTypeId ?? 'type'}-${balance.leaveType}-${index}`}
                 balance={balance}
               />
             ))}

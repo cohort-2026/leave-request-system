@@ -15,6 +15,13 @@ import {
   sickPatternWindowStart,
 } from "../leave/sickPattern.js";
 import { todayInSast } from "../leave/todayInSast.js";
+import {
+  goodToKnowNotes,
+  type LeavePolicyRules,
+  type LeavePolicyType,
+  type PolicyAccrual,
+  type PolicyCycleKind,
+} from "../leave/policyPage.js";
 import { requireAuth, requireRole } from "../middleware/auth.js";
 import { requireCompanyId } from "../tenancy.js";
 
@@ -502,6 +509,106 @@ async function loadWaitingForHr(
   return result.rows;
 }
 
+async function loadGoodToKnow(
+  companyId: number,
+): Promise<Array<{ text: string; leaveTypeId: number }>> {
+  const [typeResult, rulesResult] = await Promise.all([
+    pool.query<{
+      id: number;
+      name: string;
+      default_days: number;
+      has_balance: boolean;
+      cycle_kind: string;
+      accrual: string;
+      eligible_after_months: number;
+      allow_backdate: boolean;
+      requires_document_after_days: number | null;
+      ignores_blocks: boolean;
+      carry_over_cap: number | string;
+      carry_over_expiry_months: number;
+    }>(
+      `SELECT id, name, default_days, has_balance,
+              COALESCE(cycle_kind, 'calendar') AS cycle_kind,
+              COALESCE(accrual, 'upfront') AS accrual,
+              COALESCE(eligible_after_months, 0) AS eligible_after_months,
+              allow_backdate,
+              requires_document_after_days,
+              COALESCE(ignores_blocks, false) AS ignores_blocks,
+              COALESCE(carry_over_cap, 0) AS carry_over_cap,
+              COALESCE(carry_over_expiry_months, 0) AS carry_over_expiry_months
+       FROM leave_types
+       WHERE company_id = $1
+         AND COALESCE(is_active, true) = true
+       ORDER BY LOWER(name), id`,
+      [companyId],
+    ),
+    pool.query<{
+      min_notice_days: number;
+      staff_reviewer: "manager" | "company_admin";
+      hr_step_min_days: number;
+      hr_step_unpaid: boolean;
+      medical_document_after_working_days: number;
+    }>(
+      `SELECT COALESCE(min_notice_days, 0) AS min_notice_days,
+              COALESCE(staff_reviewer, 'manager') AS staff_reviewer,
+              COALESCE(hr_step_min_days, 8) AS hr_step_min_days,
+              COALESCE(hr_step_unpaid, true) AS hr_step_unpaid,
+              COALESCE(medical_document_after_working_days, 2)
+                AS medical_document_after_working_days
+       FROM company_leave_rules
+       WHERE company_id = $1
+       LIMIT 1`,
+      [companyId],
+    ),
+  ]);
+  const rulesRow = rulesResult.rows[0];
+  const rules: LeavePolicyRules = {
+    minNoticeDays: Number(rulesRow?.min_notice_days ?? 0),
+    staffReviewer:
+      rulesRow?.staff_reviewer === "company_admin"
+        ? "company_admin"
+        : "manager",
+    hrStepMinDays: Number(rulesRow?.hr_step_min_days ?? 8),
+    hrStepUnpaid: rulesRow?.hr_step_unpaid ?? true,
+    medicalDocumentAfterWorkingDays: Number(
+      rulesRow?.medical_document_after_working_days ?? 2,
+    ),
+  };
+  const types: Array<LeavePolicyType & { id: number }> = typeResult.rows.map(
+    (row) => ({
+      id: row.id,
+      name: row.name,
+      defaultDays: Number(row.default_days),
+      hasBalance: row.has_balance,
+      cycleKind: (
+        row.cycle_kind === "anniversary" || row.cycle_kind === "months_36"
+          ? row.cycle_kind
+          : "calendar"
+      ) as PolicyCycleKind,
+      accrual: (row.accrual === "monthly" ? "monthly" : "upfront") as PolicyAccrual,
+      eligibleAfterMonths: row.eligible_after_months,
+      allowBackdate: row.allow_backdate,
+      requiresDocumentAfterDays: row.requires_document_after_days,
+      ignoresBlocks: row.ignores_blocks,
+      carryOverCap: Number(row.carry_over_cap ?? 0),
+      carryOverExpiryMonths: row.carry_over_expiry_months ?? 0,
+    }),
+  );
+  const notes = goodToKnowNotes(types, rules);
+  return notes
+    .map((note) => {
+      const match = types.find(
+        (type) =>
+          type.name.trim().toLocaleLowerCase() ===
+          note.leaveTypeName.trim().toLocaleLowerCase(),
+      );
+      return match
+        ? { text: note.text, leaveTypeId: match.id }
+        : null;
+    })
+    .filter((note): note is { text: string; leaveTypeId: number } => note !== null);
+}
+
 async function loadSickPatternAlerts(
   companyId: number,
   today: string,
@@ -596,7 +703,7 @@ homeRouter.get(
     };
 
     if (actor.role === "staff") {
-      const [comingUp, awayThisWeek, holidays] = await Promise.all([
+      const [comingUp, awayThisWeek, holidays, goodToKnow] = await Promise.all([
         loadComingUp(companyId, actor.id, today),
         loadAwayPeople(
           companyId,
@@ -606,6 +713,7 @@ homeRouter.get(
           week.endDate,
         ),
         loadUpcomingHolidays(companyId, today),
+        loadGoodToKnow(companyId),
       ]);
       res.json({
         ...shared,
@@ -619,6 +727,7 @@ homeRouter.get(
         })),
         awayThisWeek: awayThisWeek.map(toAwayPerson),
         holidays,
+        goodToKnow,
       });
       return;
     }

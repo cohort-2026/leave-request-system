@@ -42,6 +42,7 @@ psql "$DATABASE_URL" -f sql/036_s10_approval_step_backfill.sql
 psql "$DATABASE_URL" -f sql/037_cycles_accrual.sql
 psql "$DATABASE_URL" -f sql/038_carry_over.sql
 psql "$DATABASE_URL" -f sql/039_joiners_leavers.sql
+psql "$DATABASE_URL" -f sql/040_nullable_user_password.sql
 ```
 
 `003_login_totp.sql` adds login challenges, encrypted TOTP secrets, and hashed recovery codes. It also drops `login_otp_tokens` if that table exists from an earlier emailed-OTP experiment.
@@ -127,6 +128,8 @@ psql "$DATABASE_URL" -f sql/039_joiners_leavers.sql
 `038_carry_over.sql` (issue #371; ticket file name `031_carry_over.sql`) adds leave-type carry-over cap and expiry months (Annual 5 days / 6 months), `leave_balance_entries.expires_on`, and `cycle_closes` so a company can close a cycle once. Expiry posts are unique per balance and expiry date.
 
 `039_joiners_leavers.sql` (issue #374) adds `users.position` and `users.deactivated_at`, and allows `users.status` value `inactive`. Offboarding deactivates; it does not delete the user.
+
+`040_nullable_user_password.sql` allows SSO-provisioned users to have no local password. CSV-imported users without SSO receive the existing one-hour password-reset email as their set-password link; completing it activates their pending account.
 
 ## Demo password
 

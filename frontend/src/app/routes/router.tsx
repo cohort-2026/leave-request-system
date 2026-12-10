@@ -24,11 +24,14 @@ import { LeaveTypesPage } from '../../features/company/pages/LeaveTypesPage'
 import { BrandingPage } from '../../features/company/pages/BrandingPage'
 import { OnboardingLinkPage } from '../../features/company/pages/OnboardingLinkPage'
 import { SsoSettingsPage } from '../../features/company/pages/SsoSettingsPage'
+import { ScimSettingsPage } from '../../features/company/pages/ScimSettingsPage'
 import { CycleClosePage } from '../../features/company/pages/CycleClosePage'
 import { ReportsPage } from '../../features/reports/ReportsPage'
 import { RulesPage } from '../../features/company/pages/RulesPage'
+import { BalanceDetailsPage } from '../../features/leave/pages/BalanceDetailsPage'
 import { LeaveDetailPage } from '../../features/leave/pages/LeaveDetailPage'
 import { LeaveListPage } from '../../features/leave/pages/LeaveListPage'
+import { LeavePolicyPage } from '../../features/leave/pages/LeavePolicyPage'
 import { NewLeavePage } from '../../features/leave/pages/NewLeavePage'
 import { TeamQueuePage } from '../../features/leave/pages/TeamQueuePage'
 import { TeamReviewPage } from '../../features/leave/pages/TeamReviewPage'
@@ -90,6 +93,8 @@ export const router = createBrowserRouter([
                     path: paths.leaveEdit,
                     element: <NewLeavePage editMode />,
                   },
+                  { path: paths.leaveBalance, element: <BalanceDetailsPage /> },
+                  { path: paths.leavePolicy, element: <LeavePolicyPage /> },
                   { path: paths.leaveDetail, element: <LeaveDetailPage /> },
                   { path: paths.calendar, element: <CalendarPage /> },
                 ],
@@ -117,6 +122,7 @@ export const router = createBrowserRouter([
                   },
                   { path: paths.adminBlocks, element: <BlocksPage /> },
                   { path: paths.adminOnboarding, element: <OnboardingLinkPage /> },
+                  { path: paths.adminScim, element: <ScimSettingsPage /> },
                   { path: paths.adminBranding, element: <BrandingPage /> },
                   { path: paths.adminSso, element: <SsoSettingsPage /> },
                   { path: paths.adminReports, element: <ReportsPage /> },
