@@ -28,7 +28,7 @@ describe("company SCIM token routes", () => {
       values?: unknown[],
     ) => {
       const text = typeof query === "string" ? query : query.text ?? "";
-      if (text.includes("FROM users") && text.includes("WHERE id = $1")) {
+      if (text.includes("FROM users") && text.includes("users.id = $1")) {
         return {
           rows: [
             {
@@ -39,6 +39,7 @@ describe("company SCIM token routes", () => {
               status: "active",
               company_name: "Acme",
               company_id: 7,
+              company_status: "active",
             },
           ],
         };
