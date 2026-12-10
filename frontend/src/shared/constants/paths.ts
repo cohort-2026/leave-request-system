@@ -17,6 +17,8 @@ export const paths = {
   home: '/',
   leave: '/leave',
   leaveNew: '/leave/new',
+  leaveBalance: '/leave/balances/:type',
+  leavePolicy: '/leave/policy/:typeId',
   leaveDetail: '/leave/:id',
   leaveEdit: '/leave/:id/edit',
   calendar: '/calendar',
@@ -42,6 +44,19 @@ export const paths = {
 
 export function onboardPath(token: string) {
   return `/onboard/${token}`
+}
+
+export function leaveBalancePath(
+  type: string | number,
+  employeeUserId?: number,
+) {
+  const path = `/leave/balances/${encodeURIComponent(String(type))}`
+  if (employeeUserId === undefined) return path
+  return `${path}?employeeUserId=${encodeURIComponent(String(employeeUserId))}`
+}
+
+export function leavePolicyPath(typeId: string | number) {
+  return `/leave/policy/${encodeURIComponent(String(typeId))}`
 }
 
 export function leaveDetailPath(id: string) {

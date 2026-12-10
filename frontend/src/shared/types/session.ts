@@ -13,6 +13,7 @@ export type Session = {
   status: AccountStatus
   companyId: number | null
   companyName: string | null
+  employmentStartDate: string | null
 }
 
 export const roleLabel: Record<Role, string> = {
