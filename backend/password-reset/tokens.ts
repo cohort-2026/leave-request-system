@@ -59,7 +59,11 @@ export async function completePasswordReset(
 
     await client.query(
       `UPDATE users
-       SET password_hash = $1
+       SET password_hash = $1,
+           status = CASE
+             WHEN status = 'pending_verification' THEN 'active'
+             ELSE status
+           END
        WHERE lower(email) = (
          SELECT lower(email) FROM users WHERE id = $2
        )`,

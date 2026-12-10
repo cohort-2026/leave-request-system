@@ -9,6 +9,9 @@ export type LeaveBalance = {
   available: number | null
   hasBalance: boolean
   cycleLabel: string | null
+  cycle: { start: string; end: string } | null
+  accruedToDate: number
+  availableFrom: string | null
   carryRemaining: number
   carryExpiresOn: string | null
   /** @deprecated alias of entitled */
@@ -47,6 +50,11 @@ type BalancePayload = {
   has_balance?: unknown
   cycleLabel?: unknown
   cycle_label?: unknown
+  cycle?: unknown
+  accruedToDate?: unknown
+  accrued_to_date?: unknown
+  availableFrom?: unknown
+  available_from?: unknown
   carryRemaining?: unknown
   carry_remaining?: unknown
   carryExpiresOn?: unknown
@@ -75,6 +83,16 @@ function asOptionalLabel(value: unknown): string | null {
   if (typeof value !== 'string') return null
   const label = value.trim()
   return label.length > 0 ? label : null
+}
+
+function asCycle(
+  value: unknown,
+): { start: string; end: string } | null {
+  if (typeof value !== 'object' || value === null) return null
+  const record = value as { start?: unknown; end?: unknown }
+  const start = asOptionalLabel(record.start)
+  const end = asOptionalLabel(record.end)
+  return start && end ? { start, end } : null
 }
 
 export function mapLeaveBalance(
@@ -107,6 +125,9 @@ export function mapLeaveBalance(
     available,
     hasBalance,
     cycleLabel: asOptionalLabel(row.cycleLabel ?? row.cycle_label),
+    cycle: asCycle(row.cycle),
+    accruedToDate: asDays(row.accruedToDate ?? row.accrued_to_date),
+    availableFrom: asOptionalLabel(row.availableFrom ?? row.available_from),
     carryRemaining: asDays(row.carryRemaining ?? row.carry_remaining),
     carryExpiresOn: asOptionalLabel(row.carryExpiresOn ?? row.carry_expires_on),
     totalAllowance: entitled,
@@ -128,4 +149,113 @@ export async function getLeaveBalances(
   )
   const list = Array.isArray(body) ? body : body.balances ?? []
   return list.map(mapLeaveBalance).filter((row) => row.leaveType.length > 0)
+}
+
+export type BalanceLedgerKind =
+  | 'grant'
+  | 'accrual'
+  | 'taken'
+  | 'booked'
+  | 'carry_in'
+  | 'expire'
+  | 'adjust'
+
+export type BalanceLedgerEntry = {
+  id: number
+  kind: BalanceLedgerKind
+  days: number
+  effectiveOn: string
+  note: string | null
+}
+
+export type BalanceLedger = {
+  leaveTypeId: number | null
+  leaveType: string
+  employee: {
+    id: number | null
+    displayName: string
+    employmentStartDate: string | null
+  } | null
+  cycle: { start: string; end: string } | null
+  entries: BalanceLedgerEntry[]
+}
+
+type LedgerPayload = {
+  leaveTypeId?: unknown
+  leaveType?: unknown
+  employee?: {
+    id?: unknown
+    displayName?: unknown
+    employmentStartDate?: unknown
+  } | null
+  cycle?: unknown
+  entries?: Array<{
+    id?: unknown
+    kind?: unknown
+    days?: unknown
+    effectiveOn?: unknown
+    note?: unknown
+  }>
+}
+
+const LEDGER_KINDS: BalanceLedgerKind[] = [
+  'grant',
+  'accrual',
+  'taken',
+  'booked',
+  'carry_in',
+  'expire',
+  'adjust',
+]
+
+function asLedgerKind(value: unknown): BalanceLedgerKind | null {
+  return typeof value === 'string' &&
+    (LEDGER_KINDS as readonly string[]).includes(value)
+    ? (value as BalanceLedgerKind)
+    : null
+}
+
+export async function getBalanceEntries(
+  typeId: number,
+  employeeUserId?: number,
+): Promise<BalanceLedger> {
+  const query =
+    employeeUserId === undefined
+      ? ''
+      : `?employeeUserId=${encodeURIComponent(String(employeeUserId))}`
+  const body = await apiRequest<LedgerPayload>(
+    `/api/balances/${typeId}/entries${query}`,
+  )
+  const entries = Array.isArray(body.entries)
+    ? body.entries.flatMap((row) => {
+        const kind = asLedgerKind(row.kind)
+        const id = Number(row.id)
+        const days = Number(row.days)
+        const effectiveOn = asOptionalLabel(row.effectiveOn)
+        if (!kind || !Number.isInteger(id) || !effectiveOn) return []
+        return [
+          {
+            id,
+            kind,
+            days: Number.isFinite(days) ? days : 0,
+            effectiveOn,
+            note: asOptionalLabel(row.note),
+          },
+        ]
+      })
+    : []
+  const employee = body.employee
+  return {
+    leaveTypeId: asPositiveId(body.leaveTypeId),
+    leaveType: asOptionalLabel(body.leaveType) ?? '',
+    employee: employee
+      ? {
+          id: asPositiveId(employee.id),
+          displayName: asOptionalLabel(employee.displayName) ?? '',
+          employmentStartDate: asOptionalLabel(employee.employmentStartDate),
+        }
+      : null,
+    cycle: asCycle(body.cycle),
+    entries,
+  }
 }

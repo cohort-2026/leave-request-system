@@ -24,13 +24,19 @@ import { Alert } from '../../../shared/components'
 import { paths } from '../../../shared/constants/paths'
 import {
   fetchPlatformCompanies,
+  platformPlans,
+  updatePlatformCompanyPlan,
+  updatePlatformCompanyStatus,
   type PlatformCompany,
+  type PlatformPlanCode,
 } from '../platformApi'
 
 export function CompaniesPage() {
   const [companies, setCompanies] = useState<PlatformCompany[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
+  const [actionMessage, setActionMessage] = useState<string | null>(null)
+  const [busyCompanyId, setBusyCompanyId] = useState<number | null>(null)
 
   useEffect(() => {
     let active = true
@@ -75,6 +81,7 @@ export function CompaniesPage() {
       </p>
 
       {error ? <Alert tone="error">{error}</Alert> : null}
+      {actionMessage ? <Alert tone="success">{actionMessage}</Alert> : null}
 
       {loading ? (
         <p className="text-sm text-muted-foreground" role="status">
@@ -101,6 +108,7 @@ export function CompaniesPage() {
                 <TableHead scope="col">Plan</TableHead>
                 <TableHead scope="col">Seats used</TableHead>
                 <TableHead scope="col">Company status</TableHead>
+                <TableHead scope="col">Actions</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -124,6 +132,62 @@ export function CompaniesPage() {
                           {company.subscriptionStatus.replaceAll('_', ' ')}
                         </span>
                       ) : null}
+                      <label className="sr-only" htmlFor={`plan-${company.id}`}>
+                        Assign plan for {company.name}
+                      </label>
+                      <select
+                        id={`plan-${company.id}`}
+                        className="h-8 rounded-md border border-input bg-background px-2 text-sm"
+                        value={company.planCode ?? ''}
+                        disabled={busyCompanyId === company.id}
+                        onChange={async (event) => {
+                          const plan = platformPlans.find(
+                            (item) => item.code === event.target.value,
+                          )
+                          if (!plan) return
+
+                          const planCode: PlatformPlanCode = plan.code
+                          setError(null)
+                          setActionMessage(null)
+                          setBusyCompanyId(company.id)
+                          try {
+                            await updatePlatformCompanyPlan(company.id, planCode)
+                            setCompanies((current) =>
+                              current.map((item) =>
+                                item.id === company.id
+                                  ? {
+                                      ...item,
+                                      planCode: plan.code,
+                                      planName: plan.name,
+                                      seatLimit: plan.seatLimit,
+                                      subscriptionStatus: 'active',
+                                    }
+                                  : item,
+                              ),
+                            )
+                            setActionMessage(
+                              `${company.name} is now on ${plan.name}.`,
+                            )
+                          } catch (actionError) {
+                            setError(
+                              actionError instanceof ApiError
+                                ? actionError.message
+                                : 'Could not update the company plan.',
+                            )
+                          } finally {
+                            setBusyCompanyId(null)
+                          }
+                        }}
+                      >
+                        <option value="" disabled>
+                          Select plan
+                        </option>
+                        {platformPlans.map((plan) => (
+                          <option key={plan.code} value={plan.code}>
+                            {plan.name}
+                          </option>
+                        ))}
+                      </select>
                     </div>
                   </TableCell>
                   <TableCell className="font-medium tabular-nums">
@@ -138,6 +202,51 @@ export function CompaniesPage() {
                     >
                       {company.status}
                     </Badge>
+                  </TableCell>
+                  <TableCell>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      disabled={busyCompanyId === company.id}
+                      onClick={async () => {
+                        const nextStatus =
+                          company.status === 'active' ? 'suspended' : 'active'
+                        setError(null)
+                        setActionMessage(null)
+                        setBusyCompanyId(company.id)
+                        try {
+                          await updatePlatformCompanyStatus(
+                            company.id,
+                            nextStatus,
+                          )
+                          setCompanies((current) =>
+                            current.map((item) =>
+                              item.id === company.id
+                                ? { ...item, status: nextStatus }
+                                : item,
+                            ),
+                          )
+                          setActionMessage(
+                            `${company.name} ${nextStatus === 'active' ? 'reactivated' : 'suspended'}.`,
+                          )
+                        } catch (actionError) {
+                          setError(
+                            actionError instanceof ApiError
+                              ? actionError.message
+                              : 'Could not update the company status.',
+                          )
+                        } finally {
+                          setBusyCompanyId(null)
+                        }
+                      }}
+                    >
+                      {busyCompanyId === company.id
+                        ? 'Saving…'
+                        : company.status === 'active'
+                          ? 'Suspend'
+                          : 'Reactivate'}
+                    </Button>
                   </TableCell>
                 </TableRow>
               ))}
