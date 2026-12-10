@@ -5,13 +5,29 @@ export type ScimTokenStatus = {
   createdAt: string | null
 }
 
+type ScimTokenApiStatus = {
+  configured?: boolean
+  exists?: boolean
+  createdAt: string | null
+}
+
+function toScimTokenStatus(status: ScimTokenApiStatus): ScimTokenStatus {
+  return {
+    exists: status.exists ?? status.configured ?? false,
+    createdAt: status.createdAt,
+  }
+}
+
 export type RotatedScimToken = {
   token: string
   createdAt: string
 }
 
-export function getScimTokenStatus() {
-  return apiRequest<ScimTokenStatus>('/api/companies/current/scim-token')
+export async function getScimTokenStatus() {
+  const status = await apiRequest<ScimTokenApiStatus>(
+    '/api/companies/current/scim-token',
+  )
+  return toScimTokenStatus(status)
 }
 
 export function rotateScimToken() {
