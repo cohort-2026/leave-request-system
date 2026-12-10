@@ -1,14 +1,17 @@
-import { ASSIGNABLE_ROLES, type AssignableRole } from './pages/usersApi'
+import { apiRequest } from '../../services/api'
 
 export const MAX_IMPORT_ROWS = 500
 export const MAX_IMPORT_BYTES = 1024 * 1024
 
-export const REQUIRED_COLUMNS = ['first_name', 'last_name', 'email'] as const
+export const IMPORT_ROLES = ['staff', 'manager'] as const
+export type ImportRole = (typeof IMPORT_ROLES)[number]
+
+export const REQUIRED_COLUMNS = ['email'] as const
 export const OPTIONAL_COLUMNS = [
-  'role',
-  'department',
+  'first_name',
+  'last_name',
   'phone',
-  'employee_number',
+  'role',
 ] as const
 
 const KNOWN_COLUMNS: readonly string[] = [
@@ -17,9 +20,9 @@ const KNOWN_COLUMNS: readonly string[] = [
 ]
 
 export const TEMPLATE_CSV = [
-  'first_name,last_name,email,role,department,phone,employee_number',
-  'Thandi,Nkosi,thandi.nkosi@example.com,staff,Operations,0821234567,E1001',
-  'Sipho,Dlamini,sipho.dlamini@example.com,manager,Operations,,E1002',
+  'email,first_name,last_name,phone,role',
+  'thandi.nkosi@example.com,Thandi,Nkosi,0821234567,staff',
+  'sipho.dlamini@example.com,Sipho,Dlamini,,manager',
 ].join('\r\n')
 
 export type RosterRow = {
@@ -28,10 +31,8 @@ export type RosterRow = {
   firstName: string
   lastName: string
   email: string
-  role: AssignableRole
-  department: string
+  role: ImportRole
   phone: string
-  employeeNumber: string
   errors: string[]
 }
 
@@ -44,8 +45,6 @@ export type RosterPreview = {
 
 export type RosterContext = {
   existingEmails: ReadonlySet<string>
-  /** null means departments could not be loaded, so the check is skipped. */
-  departmentNames: ReadonlySet<string> | null
 }
 
 /** Parses RFC 4180 style CSV: quoted cells, "" escapes, CRLF or LF, a BOM. */
@@ -166,12 +165,7 @@ export function previewRoster(
   const cell = (record: string[], name: string) =>
     (record[headers.indexOf(name)] ?? '').trim()
 
-  const departmentsByLowerName = context.departmentNames
-    ? new Map([...context.departmentNames].map((name) => [name.toLowerCase(), name]))
-    : null
-
   const seenEmails = new Map<string, number>()
-  const seenEmployeeNumbers = new Map<string, number>()
 
   const rows = dataRecords.map(({ record, line }): RosterRow => {
     const errors: string[] = []
@@ -179,12 +173,7 @@ export function previewRoster(
     const lastName = cell(record, 'last_name')
     const email = cell(record, 'email').toLowerCase()
     const roleText = cell(record, 'role').toLowerCase()
-    const departmentText = cell(record, 'department')
     const phone = cell(record, 'phone')
-    const employeeNumber = cell(record, 'employee_number')
-
-    if (!firstName) errors.push('First name is required.')
-    if (!lastName) errors.push('Last name is required.')
 
     if (!email) {
       errors.push('Email is required.')
@@ -198,38 +187,15 @@ export function previewRoster(
       seenEmails.set(email, line)
     }
 
-    let role: AssignableRole = 'staff'
+    let role: ImportRole = 'staff'
     if (roleText) {
-      const match = ASSIGNABLE_ROLES.find((item) => item === roleText)
+      const match = IMPORT_ROLES.find((item) => item === roleText)
       if (match) {
         role = match
       } else {
         errors.push(
-          `Role "${cell(record, 'role')}" is not one of ${ASSIGNABLE_ROLES.join(', ')}.`,
+          `Role "${cell(record, 'role')}" is not one of ${IMPORT_ROLES.join(', ')}.`,
         )
-      }
-    }
-
-    let department = departmentText
-    if (departmentText && departmentsByLowerName) {
-      const match = departmentsByLowerName.get(departmentText.toLowerCase())
-      if (match) {
-        department = match
-      } else {
-        errors.push(`Department "${departmentText}" does not exist.`)
-      }
-    }
-
-    if (phone && !/^\+?[\d\s()-]{7,20}$/.test(phone)) {
-      errors.push('Phone number is not valid.')
-    }
-
-    if (employeeNumber) {
-      const earlier = seenEmployeeNumbers.get(employeeNumber.toLowerCase())
-      if (earlier !== undefined) {
-        errors.push(`Employee number repeats line ${earlier}.`)
-      } else {
-        seenEmployeeNumbers.set(employeeNumber.toLowerCase(), line)
       }
     }
 
@@ -239,9 +205,7 @@ export function previewRoster(
       lastName,
       email,
       role,
-      department,
       phone,
-      employeeNumber,
       errors,
     }
   })
@@ -253,25 +217,26 @@ export function rowIsReady(row: RosterRow) {
   return row.errors.length === 0
 }
 
+export type ImportRowResult = {
+  row: number
+  email: string | null
+  status: 'created' | 'skipped' | 'failed'
+  message?: string
+  warning?: string
+}
+
 export type CommitResult = {
   created: number
   skipped: number
-  /** True while no backend import endpoint exists. */
-  simulated: boolean
+  failed: number
+  rows: ImportRowResult[]
 }
 
-/**
- * Commits the valid rows. There is no backend import endpoint yet, so this
- * simulates the call: it creates nobody and reports what would have happened.
- * When the endpoint exists, replace the body with an apiRequest POST of the
- * ready rows; the page already handles a real CommitResult.
- */
-export async function commitRoster(rows: RosterRow[]): Promise<CommitResult> {
-  const ready = rows.filter(rowIsReady)
-  await new Promise((resolve) => window.setTimeout(resolve, 600))
-  return {
-    created: ready.length,
-    skipped: rows.length - ready.length,
-    simulated: true,
-  }
+export function commitRoster(file: File) {
+  const body = new FormData()
+  body.set('file', file)
+  return apiRequest<CommitResult>('/api/companies/current/import', {
+    method: 'POST',
+    body,
+  })
 }

@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState, type ChangeEvent } from 'react'
 import { Download } from 'lucide-react'
+import { Link } from 'react-router-dom'
 import { PageShell } from '../../../app/layouts/PageShell'
 import { Alert, Button, FileSlot } from '../../../shared/components'
 import { Badge } from '../../../components/ui/badge'
@@ -19,7 +20,8 @@ import {
   TableRow,
 } from '../../../components/ui/table'
 import { cn } from '../../../lib/utils'
-import { listDepartments } from '../departmentsApi'
+import { ApiError } from '../../../services/api'
+import { paths } from '../../../shared/constants/paths'
 import {
   MAX_IMPORT_BYTES,
   MAX_IMPORT_ROWS,
@@ -34,7 +36,6 @@ import { listCompanyUsers } from './usersApi'
 
 type Lookups = {
   existingEmails: ReadonlySet<string>
-  departmentNames: ReadonlySet<string> | null
   usersLoaded: boolean
 }
 
@@ -58,6 +59,7 @@ function plural(count: number, one: string, many: string) {
 
 export function ImportPage() {
   const [lookups, setLookups] = useState<Lookups | null>(null)
+  const [selectedFile, setSelectedFile] = useState<File | null>(null)
   const [fileName, setFileName] = useState<string | null>(null)
   const [fileKey, setFileKey] = useState(0)
   const [preview, setPreview] = useState<RosterPreview | null>(null)
@@ -68,22 +70,21 @@ export function ImportPage() {
   useEffect(() => {
     let active = true
 
-    Promise.allSettled([listCompanyUsers(), listDepartments()]).then(
-      ([usersResult, departmentsResult]) => {
+    listCompanyUsers()
+      .then((users) => {
         if (!active) return
         setLookups({
-          existingEmails:
-            usersResult.status === 'fulfilled'
-              ? new Set(usersResult.value.map((user) => user.email.toLowerCase()))
-              : new Set(),
-          departmentNames:
-            departmentsResult.status === 'fulfilled'
-              ? new Set(departmentsResult.value.map((item) => item.name))
-              : null,
-          usersLoaded: usersResult.status === 'fulfilled',
+          existingEmails: new Set(users.map((user) => user.email.toLowerCase())),
+          usersLoaded: true,
         })
-      },
-    )
+      })
+      .catch(() => {
+        if (!active) return
+        setLookups({
+          existingEmails: new Set(),
+          usersLoaded: false,
+        })
+      })
 
     return () => {
       active = false
@@ -102,6 +103,7 @@ export function ImportPage() {
     setPreview(null)
     setReadError(null)
     setFileName(null)
+    setSelectedFile(null)
     if (!file || !lookups) return
 
     if (!/\.csv$/i.test(file.name) && file.type !== 'text/csv') {
@@ -115,6 +117,7 @@ export function ImportPage() {
 
     try {
       const text = await file.text()
+      setSelectedFile(file)
       setFileName(file.name)
       setPreview(previewRoster(text, lookups))
     } catch {
@@ -124,6 +127,7 @@ export function ImportPage() {
 
   function reset() {
     setPreview(null)
+    setSelectedFile(null)
     setFileName(null)
     setReadError(null)
     setResult(null)
@@ -131,44 +135,77 @@ export function ImportPage() {
   }
 
   async function commit() {
-    if (!preview || readyCount === 0) return
+    if (!selectedFile) return
     setCommitting(true)
+    setReadError(null)
     try {
-      setResult(await commitRoster(preview.rows))
-    } catch {
-      setReadError('The import did not finish. Nothing was changed. Try again.')
+      setResult(await commitRoster(selectedFile))
+    } catch (error: unknown) {
+      setReadError(
+        error instanceof ApiError
+          ? error.message
+          : 'The import did not finish. Nothing was changed. Try again.',
+      )
     } finally {
       setCommitting(false)
     }
   }
 
   return (
-    <PageShell title="Import staff list" eyebrow="Company admin">
-      <p className="muted">
-        Creates person rows from a CSV file. Does not sign them in.
+    <PageShell title="CSV import (backup)" eyebrow="Company admin">
+      <p className="text-sm leading-6 text-muted-foreground">
+        Use this if you are not using SCIM. Prefer SCIM + SSO when your
+        directory supports it.{' '}
+        <Link
+          className="font-medium text-primary underline-offset-4 hover:underline"
+          to={paths.adminScim}
+        >
+          Open SCIM provisioning
+        </Link>
+        . This does not sign people in.
       </p>
 
       {result ? (
         <Card>
           <CardHeader>
-            <CardTitle>
-              {result.simulated ? 'Import simulated' : 'Import complete'}
-            </CardTitle>
+            <CardTitle>Import complete</CardTitle>
             <CardDescription>
-              {plural(result.created, 'person', 'people')}{' '}
-              {result.simulated ? 'would have been' : 'was'} added
+              {plural(result.created, 'person', 'people')} created
               {result.skipped > 0
-                ? `, ${plural(result.skipped, 'row', 'rows')} skipped because of errors`
+                ? `, ${plural(result.skipped, 'row', 'rows')} skipped`
+                : ''}
+              {result.failed > 0
+                ? `, ${plural(result.failed, 'row', 'rows')} failed`
                 : ''}
               .
             </CardDescription>
           </CardHeader>
           <CardContent className="grid gap-4">
-            {result.simulated ? (
-              <Alert tone="info">
-                No one was created. The import is not connected to the server
-                yet, so this only shows what the result will look like.
-              </Alert>
+            {result.rows.length > 0 ? (
+              <div className="overflow-x-auto">
+                <Table>
+                  <TableHeader>
+                    <TableRow>
+                      <TableHead>Row</TableHead>
+                      <TableHead>Email</TableHead>
+                      <TableHead>Status</TableHead>
+                      <TableHead>Detail</TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {result.rows.map((row) => (
+                      <TableRow key={`${row.row}-${row.email ?? ''}`}>
+                        <TableCell className="tabular-nums">{row.row}</TableCell>
+                        <TableCell>{row.email || '—'}</TableCell>
+                        <TableCell className="capitalize">{row.status}</TableCell>
+                        <TableCell>
+                          {row.message || row.warning || '—'}
+                        </TableCell>
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
+              </div>
             ) : null}
             <div>
               <Button variant="secondary" onClick={reset}>
@@ -183,10 +220,9 @@ export function ImportPage() {
             <CardHeader>
               <CardTitle>1. Choose your file</CardTitle>
               <CardDescription>
-                Required columns: first_name, last_name, email. Optional: role
-                (staff, manager or company_admin; blank means staff),
-                department, phone, employee_number. Up to {MAX_IMPORT_ROWS}{' '}
-                people per file.
+                Required column: email. Optional: first_name, last_name, phone,
+                role (staff or manager; blank means staff). Other columns are
+                ignored. Up to {MAX_IMPORT_ROWS} people per file.
               </CardDescription>
             </CardHeader>
             <CardContent className="grid gap-4">
@@ -195,12 +231,6 @@ export function ImportPage() {
                   Could not load your current staff, so rows for people who are
                   already members will not be flagged. Reload the page to try
                   again.
-                </Alert>
-              ) : null}
-              {lookups && lookups.departmentNames === null ? (
-                <Alert tone="error">
-                  Could not load departments, so department names are not
-                  checked.
                 </Alert>
               ) : null}
               {readError ? <Alert tone="error">{readError}</Alert> : null}
@@ -232,8 +262,8 @@ export function ImportPage() {
                 <CardTitle>2. Check the preview</CardTitle>
                 <CardDescription>
                   {fileName} · {plural(preview.rows.length, 'row', 'rows')}.
-                  Rows with errors are skipped. Fix them in the file and choose
-                  it again, or import the rows that are ready.
+                  This preview flags likely problems. Import sends the whole
+                  file; the server skips duplicates and invalid rows.
                 </CardDescription>
               </CardHeader>
               <CardContent className="grid gap-4">
@@ -271,7 +301,6 @@ export function ImportPage() {
                         <TableHead>Name</TableHead>
                         <TableHead>Email</TableHead>
                         <TableHead>Role</TableHead>
-                        <TableHead>Department</TableHead>
                         <TableHead>Status</TableHead>
                       </TableRow>
                     </TableHeader>
@@ -286,7 +315,6 @@ export function ImportPage() {
                           </TableCell>
                           <TableCell>{row.email || '—'}</TableCell>
                           <TableCell>{row.role}</TableCell>
-                          <TableCell>{row.department || '—'}</TableCell>
                           <TableCell>
                             {rowIsReady(row) ? (
                               <Badge
@@ -325,23 +353,23 @@ export function ImportPage() {
               <CardHeader>
                 <CardTitle>3. Import</CardTitle>
                 <CardDescription>
-                  {readyCount === 0
-                    ? 'No rows are ready. Fix the errors and choose the file again.'
-                    : `${plural(readyCount, 'person', 'people')} will be added${
+                  {preview.rows.length === 0
+                    ? 'No people found in this file.'
+                    : `${plural(preview.rows.length, 'row', 'rows')} will be sent to the import API${
                         errorCount > 0
-                          ? `; ${plural(errorCount, 'row', 'rows')} will be skipped`
+                          ? `; ${plural(errorCount, 'row', 'rows')} look invalid in the preview`
                           : ''
                       }.`}
                 </CardDescription>
               </CardHeader>
               <CardContent className="flex flex-wrap gap-3">
                 <Button
-                  disabled={readyCount === 0 || committing}
+                  disabled={!selectedFile || preview.rows.length === 0 || committing}
                   onClick={() => void commit()}
                 >
                   {committing
                     ? 'Importing…'
-                    : `Import ${plural(readyCount, 'person', 'people')}`}
+                    : `Import ${plural(preview.rows.length, 'row', 'rows')}`}
                 </Button>
                 <Button
                   variant="secondary"
