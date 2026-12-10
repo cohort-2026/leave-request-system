@@ -7,6 +7,8 @@ import {
 } from "../middleware/auth.js";
 import { listBalances } from "../leave/balances.js";
 import { isIsoDate } from "../leave/cycles.js";
+import { insertBalanceEntry, syncUserCycleBalances } from "../leave/ledger.js";
+import { todayInSast } from "../leave/todayInSast.js";
 import { toPublicUser, type UserRow } from "../session.js";
 import { requireCompanyId, sameCompanyId } from "../tenancy.js";
 
@@ -437,6 +439,113 @@ async function changeCompanyUserRole(input: {
     client.release();
   }
 }
+
+usersRouter.post(
+  "/:id/balance-adjustments",
+  requireAuth,
+  requireRole("company_admin"),
+  async (req, res) => {
+    const actorCompanyId = requireCompanyId(req.user, res);
+    if (actorCompanyId === null) return;
+
+    const id = Number(req.params.id);
+    if (!isPositiveInteger(id)) {
+      res.status(400).json({ error: "Invalid user id" });
+      return;
+    }
+
+    const typeId = Number(req.body?.typeId);
+    const days = Number(req.body?.days);
+    const reason =
+      typeof req.body?.reason === "string" ? req.body.reason.trim() : "";
+    if (!isPositiveInteger(typeId)) {
+      res.status(400).json({ error: "Invalid leave type id" });
+      return;
+    }
+    if (!Number.isFinite(days) || days === 0) {
+      res.status(400).json({ error: "Days must be a non-zero number" });
+      return;
+    }
+    if (!reason) {
+      res.status(400).json({ error: "Reason is required" });
+      return;
+    }
+    if (reason.length > 500) {
+      res.status(400).json({ error: "Reason is too long" });
+      return;
+    }
+
+    const client = await pool.connect();
+    try {
+      await client.query("BEGIN");
+      const found = await client.query<{ id: number; company_id: number | null }>(
+        `SELECT id, company_id
+         FROM users
+         WHERE id = $1
+         LIMIT 1`,
+        [id],
+      );
+      const target = found.rows[0];
+      if (!target || !sameCompanyId(target.company_id, actorCompanyId)) {
+        await client.query("ROLLBACK");
+        res.status(404).json({ error: "Person not found" });
+        return;
+      }
+
+      const asOf = todayInSast();
+      await syncUserCycleBalances(id, actorCompanyId, client, asOf, typeId);
+      const balance = await client.query<{
+        balance_id: number;
+        has_balance: boolean;
+      }>(
+        `SELECT leave_balances.id AS balance_id,
+                leave_types.has_balance
+         FROM leave_balances
+         JOIN leave_types
+           ON leave_types.id = leave_balances.leave_type_id
+          AND leave_types.company_id = leave_balances.company_id
+         WHERE leave_balances.user_id = $1
+           AND leave_balances.company_id = $2
+           AND leave_balances.leave_type_id = $3
+           AND leave_balances.cycle_start <= $4::date
+           AND leave_balances.cycle_end >= $4::date
+         LIMIT 1`,
+        [id, actorCompanyId, typeId, asOf],
+      );
+      const row = balance.rows[0];
+      if (!row) {
+        await client.query("ROLLBACK");
+        res.status(404).json({ error: "Leave type not found" });
+        return;
+      }
+      if (!row.has_balance) {
+        await client.query("ROLLBACK");
+        res.status(400).json({ error: "This leave type does not track a balance" });
+        return;
+      }
+
+      await insertBalanceEntry(client, {
+        companyId: actorCompanyId,
+        balanceId: row.balance_id,
+        kind: "adjust",
+        days,
+        effectiveOn: asOf,
+        note: reason,
+        createdByUserId: req.user!.id,
+      });
+      await client.query("COMMIT");
+    } catch (error) {
+      await client.query("ROLLBACK");
+      throw error;
+    } finally {
+      client.release();
+    }
+
+    const balances = await listBalances(id, actorCompanyId);
+    const updated = balances.find((balance) => balance.leaveTypeId === typeId);
+    res.json({ balance: updated ?? null });
+  },
+);
 
 usersRouter.get(
   "/:id/offboarding",
