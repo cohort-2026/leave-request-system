@@ -684,6 +684,13 @@ export async function listBalanceEntries(
   executor: Queryable = pool,
   asOf: string = todayInSast(),
 ): Promise<{
+  leaveTypeId: number;
+  leaveType: string;
+  employee: {
+    id: number;
+    displayName: string;
+    employmentStartDate: string | null;
+  };
   cycle: { start: string; end: string } | null;
   entries: Array<{
     id: number;
@@ -701,6 +708,36 @@ export async function listBalanceEntries(
     asOf,
     leaveTypeId,
   );
+  const type = await executor.query<{
+    id: number;
+    name: string;
+    display_name: string | null;
+    email: string;
+    employment_start_date: string | Date | null;
+  }>(
+    `SELECT leave_types.id,
+            leave_types.name,
+            users.display_name,
+            users.email,
+            users.employment_start_date
+     FROM leave_types
+     JOIN users
+       ON users.id = $1
+      AND users.company_id = leave_types.company_id
+     WHERE leave_types.id = $3
+       AND leave_types.company_id = $2
+     LIMIT 1`,
+    [userId, companyId, leaveTypeId],
+  );
+  const typeRow = type.rows[0];
+  if (!typeRow) return null;
+
+  const employee = {
+    id: userId,
+    displayName: typeRow.display_name?.trim() || typeRow.email,
+    employmentStartDate: asIsoDate(typeRow.employment_start_date),
+  };
+
   const balance = await executor.query<{
     id: number;
     cycle_start: string | Date;
@@ -710,9 +747,6 @@ export async function listBalanceEntries(
             leave_balances.cycle_start,
             leave_balances.cycle_end
      FROM leave_balances
-     JOIN leave_types
-       ON leave_types.id = leave_balances.leave_type_id
-      AND leave_types.company_id = leave_balances.company_id
      WHERE leave_balances.user_id = $1
        AND leave_balances.company_id = $2
        AND leave_balances.leave_type_id = $3
@@ -722,7 +756,15 @@ export async function listBalanceEntries(
     [userId, companyId, leaveTypeId, asOf],
   );
   const row = balance.rows[0];
-  if (!row) return null;
+  if (!row) {
+    return {
+      leaveTypeId: typeRow.id,
+      leaveType: typeRow.name,
+      employee,
+      cycle: null,
+      entries: [],
+    };
+  }
 
   const entries = await executor.query<{
     id: number;
@@ -741,6 +783,9 @@ export async function listBalanceEntries(
   );
 
   return {
+    leaveTypeId: typeRow.id,
+    leaveType: typeRow.name,
+    employee,
     cycle: {
       start: asIsoDate(row.cycle_start) ?? String(row.cycle_start).slice(0, 10),
       end: asIsoDate(row.cycle_end) ?? String(row.cycle_end).slice(0, 10),
