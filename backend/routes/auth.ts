@@ -66,6 +66,20 @@ const REGISTER_CLOSED =
 const ONBOARD_LINK_BAD = "This invite link is invalid or has been disabled.";
 const INVITES_UNAVAILABLE = "Invite links are not available yet.";
 const MAX_DISPLAY_NAME_LEN = 120;
+const COMPANY_SUSPENDED =
+  "This company is suspended. Contact your platform administrator.";
+type AuthUserRow = UserRow & { company_status: string | null };
+
+async function companyIsSuspended(companyId: number | null): Promise<boolean> {
+  if (companyId === null) {
+    return false;
+  }
+  const result = await pool.query<{ status: string }>(
+    `SELECT status FROM companies WHERE id = $1 LIMIT 1`,
+    [companyId],
+  );
+  return result.rows[0]?.status === "suspended";
+}
 
 function asNonEmptyString(value: unknown): string | null {
   if (typeof value !== "string") {
@@ -272,13 +286,14 @@ authRouter.post("/onboard", async (req, res) => {
 
 authRouter.post("/login", async (req, res) => {
   const email = asNonEmptyString(req.body?.email);
-  const password = asNonEmptyString(req.body?.password);
+  const password =
+    typeof req.body?.password === "string" ? req.body.password : "";
   const accountId =
     req.body?.accountId === undefined ? null : Number(req.body.accountId);
 
   if (
     !email ||
-    !password ||
+    !password.trim() ||
     (accountId !== null &&
       (!Number.isSafeInteger(accountId) || accountId <= 0))
   ) {
@@ -286,15 +301,18 @@ authRouter.post("/login", async (req, res) => {
     return;
   }
 
-  const result = await pool.query<UserRow>(
-    `SELECT id, email, password_hash, role, display_name, status, company_name, company_id
+  const result = await pool.query<AuthUserRow>(
+    `SELECT users.id, users.email, users.password_hash, users.role,
+            users.display_name, users.status, users.company_name,
+            users.company_id, companies.status AS company_status
      FROM users
-     WHERE lower(email) = lower($1)
-     ORDER BY company_name NULLS LAST, id`,
+     LEFT JOIN companies ON companies.id = users.company_id
+     WHERE lower(users.email) = lower($1)
+     ORDER BY users.company_name NULLS LAST, users.id`,
     [email],
   );
 
-  const matchingUsers: UserRow[] = [];
+  const matchingUsers: AuthUserRow[] = [];
   for (const candidate of result.rows) {
     if (
       candidate.password_hash &&
@@ -328,6 +346,13 @@ authRouter.post("/login", async (req, res) => {
       : matchingUsers.find((candidate) => candidate.id === accountId);
   if (!user) {
     res.status(401).json({ error: INVALID_LOGIN });
+    return;
+  }
+
+  if (user.company_status === "suspended") {
+    clearSessionCookie(res);
+    clearChallengeCookie(res);
+    res.status(403).json({ error: COMPANY_SUSPENDED });
     return;
   }
 
@@ -440,6 +465,13 @@ authRouter.post("/login/totp/enroll", async (req, res) => {
     return;
   }
 
+  if (await companyIsSuspended(enrolled.user.company_id)) {
+    clearSessionCookie(res);
+    clearChallengeCookie(res);
+    res.status(403).json({ error: COMPANY_SUSPENDED });
+    return;
+  }
+
   const token = signSessionToken(enrolled.user.id);
   res.cookie(SESSION_COOKIE, token, sessionCookieOptions);
   res.json({
@@ -471,6 +503,13 @@ authRouter.post("/login/totp", async (req, res) => {
   const user = await verifyTotpLogin(req, res, email, code!);
   if (!user) {
     res.status(400).json({ error: LOGIN_TOTP_BAD });
+    return;
+  }
+
+  if (await companyIsSuspended(user.company_id)) {
+    clearSessionCookie(res);
+    clearChallengeCookie(res);
+    res.status(403).json({ error: COMPANY_SUSPENDED });
     return;
   }
 
@@ -517,6 +556,7 @@ authRouter.patch("/me", requireAuth, async (req, res) => {
     status: user.status,
     company_name: user.company_name,
     company_id: user.company_id,
+    company_status: req.user!.company_status,
   };
   res.json(toPublicUser(user));
 });

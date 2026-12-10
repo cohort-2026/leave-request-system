@@ -10,6 +10,7 @@ type ServerUser = {
   status?: Session['status']
   companyId?: number | null
   companyName?: string | null
+  employmentStartDate?: string | null
 }
 
 function companyIdFrom(value: unknown): number | null {
@@ -52,6 +53,11 @@ function mapSession(user: ServerUser): Session {
     status: user.status ?? 'active',
     companyId: companyIdFrom(user.companyId),
     companyName: user.companyName ?? null,
+    employmentStartDate:
+      typeof user.employmentStartDate === 'string' &&
+      /^\d{4}-\d{2}-\d{2}/.test(user.employmentStartDate)
+        ? user.employmentStartDate.slice(0, 10)
+        : null,
   }
 }
 
