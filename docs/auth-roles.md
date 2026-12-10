@@ -40,7 +40,8 @@
 | `PATCH /api/companies/current/date-blocks/:id` | `company_admin` of a company. Same-company block only; missing or other-company ids are **404**. |
 | `DELETE /api/companies/current/date-blocks/:id` | `company_admin` of a company. Same-company block only; missing or other-company ids are **404**. Returns `{ ok: true }`. |
 | `PATCH /api/departments/:id` | `company_admin` of a company. Body `{ maxOff }` (non-negative integer or `null`). Same-company department only; missing or other-company ids are **404**. |
-| `GET /api/leave-types` | Signed-in `staff`, `manager`, or `company_admin` with a `company_id`. Active types for that company only. Platform **403**. |
+| `GET /api/leave-types` | Signed-in `staff`, `manager`, or `company_admin` with a `company_id`. Active types for that company only. Types not yet eligible (`eligible_after_months`) are returned as `unavailableTypes` with `availableFrom`. Platform **403**. |
+| `GET /api/leave-types/:id/policy` | Signed-in `staff`, `manager`, or `company_admin` with a `company_id`. Plain-language sentences for that type (days, cycle, notice, certificate, blocks, who approves). Other-company ids are **404**. Platform **403**. |
 | `GET /api/admin/leave-types` | `company_admin` of a company. Includes inactive types. Staff and managers are **403**. |
 | `POST /api/admin/leave-types` | `company_admin` of a company. Creates a type for that company. Duplicate names are **409**. Extra body fields such as `companyId` are ignored. |
 | `PATCH /api/admin/leave-types/:id` | `company_admin` of a company. Same-company type only; missing or other-company ids are **404**. Deactivate with `{ isActive: false }`. Extra body fields such as `companyId` are ignored. |
@@ -64,10 +65,10 @@
 | `POST /api/auth/totp/enroll` | Any signed-in role with a valid `lrs_mfa` enroll challenge |
 | `GET /api/ping/signed-in` | Any signed-in role (`requireAuth`) |
 | `GET /api/ping/admin` | `company_admin` or `platform` (`requireAuth` + `requireRole`) |
-| `GET /api/home` | Signed-in `staff`, `manager`, or `company_admin` with a `company_id`. Returns the user's balances, pending request count, and up to five most recent requests. Platform **403**. |
+| `GET /api/home` | Signed-in `staff`, `manager`, or `company_admin` with a `company_id`. Returns the user's balances, pending request count, and up to five most recent requests. Staff also receive `goodToKnow` notes with `leaveTypeId` for the policy page. Platform **403**. |
 | `GET /api/leave/balances` | Signed-in `staff`, `manager`, or `company_admin` with a `company_id`. Own entitled, taken, pending, and available days for active types. Optional `employeeUserId` follows the on-behalf booking scope. Each row includes `cycle { start, end }` and `accruedToDate`. Platform **403**. |
 | `GET /api/balances` | Same auth and payload as `GET /api/leave/balances`. Optional `employeeUserId` is the owner, or a same-company `manager` / `company_admin`. |
-| `GET /api/balances/:typeId/entries` | Ledger for one leave type in the current cycle, newest first. Same people scope as `GET /api/balances`. |
+| `GET /api/balances/:typeId/entries` | Ledger for one leave type in the current cycle, newest first. Same people scope as `GET /api/balances`. Includes `leaveType`, `employee` (name and start date), `cycle`, and `entries`. Types with no current balance row return an empty ledger. |
 | `POST /api/internal/accrual/run` | Internal jobs secret. Query `month=YYYY-MM` (defaults to the current SAST month). Posts monthly accrual once per person, type, and month. The S12 daily job calls this for the current month. |
 | `POST /api/internal/expiry/run` | Internal jobs secret. Posts leftover carry-over that has reached `expires_on` and emails a 30-day reminder. The daily job calls this after accrual. |
 | `GET /api/admin/cycle-close/preview` | `company_admin` of a company. Query `typeId` and `cycle` (calendar year). Dry run of unused, carried, and forfeited days. Staff, managers, and platform are **403**. |
