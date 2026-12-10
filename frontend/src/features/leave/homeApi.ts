@@ -54,7 +54,7 @@ export type HomeSummary = {
   comingUp?: HomeRecentRequest[]
   awayThisWeek?: HomeAwayPerson[]
   holidays?: HomeHoliday[]
-  goodToKnow?: string[]
+  goodToKnow?: Array<string | { text: string; leaveTypeId?: number }>
   // Manager
   waitingForYou?: HomeQueueItem[]
   awayToday?: HomeAwayPerson[]

@@ -13,7 +13,7 @@ import { Progress } from '@/components/ui/progress'
 import { PageShell } from '../../../app/layouts/PageShell'
 import { useAuth } from '../../../app/providers/useAuth'
 import { Alert, DateField, Select, TextField } from '../../../shared/components'
-import { paths } from '../../../shared/constants/paths'
+import { leaveBalancePath, paths } from '../../../shared/constants/paths'
 import { ApiError, apiRequest } from '../../../services/api'
 import {
   AlertDialog,
@@ -475,7 +475,7 @@ export function UserDetailPage() {
                 </Card>
               ) : (
                 <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
-                  {balances.map((balance) => {
+                  {balances.map((balance, index) => {
                     const usedPercent =
                       balance.hasBalance && balance.entitled > 0
                         ? Math.min(
@@ -490,9 +490,20 @@ export function UserDetailPage() {
                         : 0
 
                     return (
-                      <Card key={balance.leaveTypeId ?? balance.leaveType}>
+                      <Card key={`${balance.leaveTypeId ?? balance.leaveType}-${index}`}>
                         <CardHeader>
-                          <CardTitle>{balance.leaveType}</CardTitle>
+                          <CardTitle>
+                            {balance.leaveTypeId ? (
+                              <Link
+                                to={leaveBalancePath(balance.leaveTypeId, id ?? undefined)}
+                                className="underline-offset-4 hover:underline"
+                              >
+                                {balance.leaveType}
+                              </Link>
+                            ) : (
+                              balance.leaveType
+                            )}
+                          </CardTitle>
                         </CardHeader>
                         <CardContent className="grid grid-cols-2 gap-x-4 gap-y-3">
                           <BalanceMetric

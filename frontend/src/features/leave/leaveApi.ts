@@ -45,8 +45,15 @@ export type MyLeaveRequest = {
   } | null
 }
 
+export type UnavailableLeaveType = {
+  id: number
+  name: string
+  availableFrom: string | null
+}
+
 type LeaveTypesResponse = {
   leaveTypes: LeaveType[]
+  unavailableTypes?: UnavailableLeaveType[]
 }
 
 export type DayPart = 'full' | 'morning' | 'afternoon'
@@ -123,11 +130,26 @@ type LeaveSubmitResponse = {
   id?: number | string
 }
 
-export async function getLeaveTypes(): Promise<LeaveType[]> {
+export async function getLeaveTypes(employeeUserId?: number): Promise<{
+  leaveTypes: LeaveType[]
+  unavailableTypes: UnavailableLeaveType[]
+}> {
+  const query =
+    employeeUserId === undefined
+      ? ''
+      : `?employeeUserId=${encodeURIComponent(String(employeeUserId))}`
   const response = await apiRequest<LeaveTypesResponse | LeaveType[]>(
-    '/api/leave-types',
+    `/api/leave-types${query}`,
   )
-  return Array.isArray(response) ? response : response.leaveTypes
+  if (Array.isArray(response)) {
+    return { leaveTypes: response, unavailableTypes: [] }
+  }
+  return {
+    leaveTypes: response.leaveTypes ?? [],
+    unavailableTypes: Array.isArray(response.unavailableTypes)
+      ? response.unavailableTypes
+      : [],
+  }
 }
 
 export function previewLeave(

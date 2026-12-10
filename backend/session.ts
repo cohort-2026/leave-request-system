@@ -33,7 +33,7 @@ export type PublicUser = {
 export type UserRow = {
   id: number;
   email: string;
-  password_hash: string;
+  password_hash: string | null;
   role: Role;
   display_name: string | null;
   status: string;

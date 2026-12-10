@@ -30,6 +30,7 @@ import { ToggleGroup, ToggleGroupItem } from '../../../components/ui/toggle-grou
 import { Alert } from '../../../shared/components'
 import {
   leaveDetailPath,
+  leavePolicyPath,
   paths,
 } from '../../../shared/constants/paths'
 import { getLeaveBalances, type LeaveBalance } from '../balancesApi'
@@ -37,6 +38,7 @@ import {
   fetchEligibleLeaveEmployees,
   getLeaveTypes,
   fetchMyLeaveRequest,
+  type UnavailableLeaveType,
   previewLeave,
   submitLeaveRequest,
   updateLeaveRequest,
@@ -186,6 +188,9 @@ export function NewLeavePage({ editMode = false }: { editMode?: boolean }) {
   const [editLoading, setEditLoading] = useState(Boolean(editMode && id))
   const [editLoadError, setEditLoadError] = useState<string | null>(null)
   const [leaveTypes, setLeaveTypes] = useState<LeaveType[]>([])
+  const [unavailableTypes, setUnavailableTypes] = useState<
+    UnavailableLeaveType[]
+  >([])
   const [loadingTypes, setLoadingTypes] = useState(true)
   const [typesError, setTypesError] = useState<string | null>(null)
   const [balanceResult, setBalanceResult] = useState<{
@@ -258,9 +263,16 @@ export function NewLeavePage({ editMode = false }: { editMode?: boolean }) {
 
   useEffect(() => {
     let cancelled = false
-    getLeaveTypes()
+    setLoadingTypes(true)
+    getLeaveTypes(employeeUserId ?? undefined)
       .then((data) => {
-        if (!cancelled) setLeaveTypes(data.filter((type) => type.isActive !== false))
+        if (!cancelled) {
+          setLeaveTypes(
+            data.leaveTypes.filter((type) => type.isActive !== false),
+          )
+          setUnavailableTypes(data.unavailableTypes)
+          setTypesError(null)
+        }
       })
       .catch((err) => {
         if (!cancelled) {
@@ -273,7 +285,7 @@ export function NewLeavePage({ editMode = false }: { editMode?: boolean }) {
     return () => {
       cancelled = true
     }
-  }, [])
+  }, [employeeUserId])
 
   const requestEmployeeId = employeeUserId ?? session?.id ?? null
   const eligibleEmployees = eligibleEmployeesResult?.employees ?? []
@@ -724,6 +736,13 @@ export function NewLeavePage({ editMode = false }: { editMode?: boolean }) {
                         <FieldContent>
                           <span className="font-medium">{type.name}</span>
                           <FieldDescription>{remaining}</FieldDescription>
+                          <Link
+                            to={leavePolicyPath(type.id)}
+                            className="text-xs font-medium text-primary underline-offset-4 hover:underline"
+                            onClick={(event) => event.stopPropagation()}
+                          >
+                            Read policy
+                          </Link>
                         </FieldContent>
                       </Field>
                     </FieldLabel>
@@ -731,6 +750,25 @@ export function NewLeavePage({ editMode = false }: { editMode?: boolean }) {
                 })}
               </RadioGroup>
             )}
+            {unavailableTypes.length > 0 ? (
+              <ul className="m-0 grid list-none gap-2 p-0 text-sm text-muted-foreground">
+                {unavailableTypes.map((type) => (
+                  <li key={type.id}>
+                    {type.name} is not yet eligible
+                    {type.availableFrom
+                      ? ` — available from ${formatDateLabel(type.availableFrom)}`
+                      : ''}
+                    .{' '}
+                    <Link
+                      to={leavePolicyPath(type.id)}
+                      className="font-medium text-primary underline-offset-4 hover:underline"
+                    >
+                      Read policy
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            ) : null}
             <FieldError>
               {submitFieldErrors.leaveTypeId ?? submitFieldErrors.type}
             </FieldError>
