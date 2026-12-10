@@ -1,10 +1,19 @@
 import { Router } from "express";
 import { grantLeaveTypeBalances } from "../leave/balances.js";
 import { eligibilityDate, isEligibleOn } from "../leave/cycles.js";
+import {
+  policySentences,
+  policySummary,
+  type LeavePolicyBlock,
+  type LeavePolicyRules,
+  type LeavePolicyType,
+  type PolicyAccrual,
+  type PolicyCycleKind,
+} from "../leave/policyPage.js";
 import { todayInSast } from "../leave/todayInSast.js";
 import { pool } from "../db.js";
 import { requireAuth, requireRole } from "../middleware/auth.js";
-import { requireCompanyId } from "../tenancy.js";
+import { requireCompanyId, sameCompanyId } from "../tenancy.js";
 
 export const leaveTypesRouter = Router();
 export const adminLeaveTypesRouter = Router();
@@ -75,6 +84,100 @@ function toPublicLeaveType(row: LeaveTypeRow) {
     carryOverCap: Number(row.carry_over_cap ?? 0),
     carryOverExpiryMonths: row.carry_over_expiry_months ?? 0,
   };
+}
+
+function toPolicyType(row: LeaveTypeRow): LeavePolicyType {
+  const cycleKind: PolicyCycleKind =
+    row.cycle_kind === "anniversary" || row.cycle_kind === "months_36"
+      ? row.cycle_kind
+      : "calendar";
+  const accrual: PolicyAccrual =
+    row.accrual === "monthly" ? "monthly" : "upfront";
+  return {
+    name: row.name,
+    defaultDays: Number(row.default_days),
+    hasBalance: row.has_balance,
+    cycleKind,
+    accrual,
+    eligibleAfterMonths: row.eligible_after_months,
+    allowBackdate: row.allow_backdate,
+    requiresDocumentAfterDays: row.requires_document_after_days,
+    ignoresBlocks: row.ignores_blocks,
+    carryOverCap: Number(row.carry_over_cap ?? 0),
+    carryOverExpiryMonths: row.carry_over_expiry_months ?? 0,
+  };
+}
+
+async function loadCompanyPolicyContext(
+  companyId: number,
+): Promise<{ rules: LeavePolicyRules; blocks: LeavePolicyBlock[] }> {
+  const [rulesResult, blocksResult] = await Promise.all([
+    pool.query<{
+      min_notice_days: number;
+      staff_reviewer: "manager" | "company_admin";
+      hr_step_min_days: number;
+      hr_step_unpaid: boolean;
+      medical_document_after_working_days: number;
+    }>(
+      `SELECT COALESCE(min_notice_days, 0) AS min_notice_days,
+              COALESCE(staff_reviewer, 'manager') AS staff_reviewer,
+              COALESCE(hr_step_min_days, 8) AS hr_step_min_days,
+              COALESCE(hr_step_unpaid, true) AS hr_step_unpaid,
+              COALESCE(medical_document_after_working_days, 2)
+                AS medical_document_after_working_days
+       FROM company_leave_rules
+       WHERE company_id = $1
+       LIMIT 1`,
+      [companyId],
+    ),
+    pool.query<{
+      starts_on: string | Date;
+      ends_on: string | Date;
+      mode: "block" | "warn";
+      reason: string;
+      department_name: string | null;
+    }>(
+      `SELECT date_blocks.starts_on,
+              date_blocks.ends_on,
+              date_blocks.mode,
+              date_blocks.reason,
+              departments.name AS department_name
+       FROM date_blocks
+       LEFT JOIN departments
+         ON departments.id = date_blocks.department_id
+        AND departments.company_id = date_blocks.company_id
+       WHERE date_blocks.company_id = $1
+         AND date_blocks.ends_on >= CURRENT_DATE
+       ORDER BY date_blocks.starts_on, date_blocks.id
+       LIMIT 12`,
+      [companyId],
+    ),
+  ]);
+  const rulesRow = rulesResult.rows[0];
+  const rules: LeavePolicyRules = {
+    minNoticeDays: Number(rulesRow?.min_notice_days ?? 0),
+    staffReviewer:
+      rulesRow?.staff_reviewer === "company_admin"
+        ? "company_admin"
+        : "manager",
+    hrStepMinDays: Number(rulesRow?.hr_step_min_days ?? 8),
+    hrStepUnpaid: rulesRow?.hr_step_unpaid ?? true,
+    medicalDocumentAfterWorkingDays: Number(
+      rulesRow?.medical_document_after_working_days ?? 2,
+    ),
+  };
+  const asIso = (value: string | Date) =>
+    typeof value === "string"
+      ? value.slice(0, 10)
+      : value.toISOString().slice(0, 10);
+  const blocks: LeavePolicyBlock[] = blocksResult.rows.map((row) => ({
+    startsOn: asIso(row.starts_on),
+    endsOn: asIso(row.ends_on),
+    mode: row.mode,
+    reason: row.reason,
+    departmentName: row.department_name,
+  }));
+  return { rules, blocks };
 }
 
 const LEAVE_TYPE_SELECT = `id, name, default_days, has_balance, cycle_months,
@@ -319,6 +422,43 @@ leaveTypesRouter.get(
       return;
     }
 
+    const actor = req.user!;
+    const requestedId = Number(req.query.employeeUserId);
+    let employeeUserId = actor.id;
+    if (
+      req.query.employeeUserId !== undefined &&
+      req.query.employeeUserId !== ""
+    ) {
+      if (!Number.isInteger(requestedId) || requestedId <= 0) {
+        res.status(400).json({ error: "Invalid employee user id" });
+        return;
+      }
+      if (requestedId !== actor.id) {
+        const found = await pool.query<{
+          id: number;
+          company_id: number | null;
+        }>(
+          `SELECT id, company_id
+           FROM users
+           WHERE id = $1
+           LIMIT 1`,
+          [requestedId],
+        );
+        const target = found.rows[0];
+        if (!target || !sameCompanyId(companyId, target.company_id)) {
+          res.status(404).json({ error: "Not found" });
+          return;
+        }
+        const canViewOther =
+          actor.role === "manager" || actor.role === "company_admin";
+        if (!canViewOther) {
+          res.status(403).json({ error: "You are not allowed to do that" });
+          return;
+        }
+        employeeUserId = target.id;
+      }
+    }
+
     const result = await pool.query<LeaveTypeRow>(
       `SELECT ${LEAVE_TYPE_SELECT}
        FROM leave_types
@@ -328,11 +468,6 @@ leaveTypesRouter.get(
       [companyId],
     );
 
-    const employeeUserIdValue = req.query.employeeUserId;
-    const employeeUserId =
-      employeeUserIdValue === undefined || employeeUserIdValue === ""
-        ? req.user!.id
-        : Number(employeeUserIdValue);
     const asOf = todayInSast();
     const startResult = await pool.query<{
       employment_start_date: string | Date | null;
@@ -342,9 +477,7 @@ leaveTypesRouter.get(
        FROM users
        WHERE id = $1
        LIMIT 1`,
-      [Number.isInteger(employeeUserId) && employeeUserId > 0
-        ? employeeUserId
-        : req.user!.id],
+      [employeeUserId],
     );
     const employee = startResult.rows[0];
     const employmentStart =
@@ -376,6 +509,49 @@ leaveTypesRouter.get(
     }
 
     res.json({ leaveTypes, unavailableTypes });
+  },
+);
+
+leaveTypesRouter.get(
+  "/:id/policy",
+  requireAuth,
+  requireRole("staff", "manager", "company_admin"),
+  async (req, res) => {
+    const companyId = requireCompanyId(req.user, res);
+    if (companyId === null) {
+      return;
+    }
+
+    const typeId = Number(req.params.id);
+    if (!Number.isInteger(typeId) || typeId <= 0) {
+      res.status(400).json({ error: "Invalid leave type id" });
+      return;
+    }
+
+    const result = await pool.query<LeaveTypeRow>(
+      `SELECT ${LEAVE_TYPE_SELECT}
+       FROM leave_types
+       WHERE id = $1
+         AND company_id = $2
+       LIMIT 1`,
+      [typeId, companyId],
+    );
+    const row = result.rows[0];
+    if (!row) {
+      res.status(404).json({ error: "Leave type not found" });
+      return;
+    }
+
+    const type = toPolicyType(row);
+    const { rules, blocks } = await loadCompanyPolicyContext(companyId);
+    const applicableBlocks = type.ignoresBlocks ? [] : blocks;
+    res.json({
+      id: row.id,
+      name: row.name,
+      colour: row.colour,
+      summary: policySummary(type),
+      sentences: policySentences(type, rules, applicableBlocks),
+    });
   },
 );
 

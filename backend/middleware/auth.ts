@@ -8,6 +8,8 @@ import {
 
 const NOT_SIGNED_IN = "Not signed in";
 const NOT_ALLOWED = "You are not allowed to do that";
+const COMPANY_SUSPENDED =
+  "This company is suspended. Contact your platform administrator.";
 
 export type AuthedUser = {
   id: number;
@@ -63,6 +65,11 @@ export async function requireAuth(
 
   if (!user) {
     res.status(401).json({ error: NOT_SIGNED_IN });
+    return;
+  }
+
+  if (user.company_status === "suspended") {
+    res.status(403).json({ error: COMPANY_SUSPENDED });
     return;
   }
 
