@@ -8,7 +8,9 @@ ZAR catalog, integer cents, 15% VAT at checkout. There is no live payment provid
 | `growth` | Growth | R499.00 (`49900`) | 50 | Coming soon |
 | `business` | Business | R1 199.00 (`119900`) | 200 | Coming soon |
 
-VAT is 15.00% (`vatRateBp: 1500`). `vatCents = round(amountCents * 1500 / 10000)`. Currency is always `ZAR`. Higher catalog rows stay in the payload for display. Signup and mock-pay only accept **Starter**. Existing subscriptions on Growth or Business are left unchanged.
+VAT is 15.00% (`vatRateBp: 1500`). `vatCents = round(amountCents * 1500 / 10000)`. Currency is always `ZAR`. Higher catalog rows stay in the payload for display. Public signup and signup mock-pay only accept **Starter**. Company admins may quote and mock-pay Growth or Business from in-app billing. Existing subscriptions on Growth or Business are left unchanged until the admin pays or the platform assigns a plan.
+
+Subscription statuses: `trialing`, `active`, `past_due`, `cancelled`, `expired`. Seats used are `active` plus `pending_verification` company users (`role <> platform`). Leave and people APIs should later use the same seat and status rules (#110).
 
 ## Company signup
 
@@ -22,7 +24,31 @@ A company is **not** created until payment completes.
 
 ### `GET /api/billing/plans` — anyone
 
-Public catalog. Each plan includes `comingSoon` and `selectable`. Starter is `comingSoon: false` / `selectable: true`. Growth and Business are `comingSoon: true` / `selectable: false`.
+Public catalog. Each plan includes `comingSoon` and `selectable`. Starter is `comingSoon: false` / `selectable: true`. Growth and Business are `comingSoon: true` / `selectable: false`. Amounts are integer cents plus `currency: "ZAR"`.
+
+### `GET /api/billing/subscription` — `company_admin` of current company
+
+Returns the company's plan, status, trial/period dates, seats used/limit, next ZAR amount (ex-VAT, VAT, total), billing email, and VAT number. Staff, managers, and platform are **403**. Missing billing tables are **503**.
+
+### `PATCH /api/billing/profile` — `company_admin` of current company
+
+Body: `{ billingEmail?, vatNumber? }`. At least one field is required. Empty or `null` clears that field. Returns the same payload as `GET /api/billing/subscription`.
+
+### `POST /api/billing/checkout` — `company_admin` of current company
+
+Body: `{ planCode }`. Quotes a public plan without activating it: `amountCents`, `vatCents` (15%), `totalCents`, `currency: "ZAR"`. Growth and Business are allowed here. Unknown plans are **400**.
+
+### `POST /api/billing/mock-pay` — `company_admin`, local only
+
+Body: `{ planCode }`. Development completion for an existing company. Sets the subscription `active`, `plan_code`, `current_period_end` + 1 month, and clears the trial. Writes a paid `invoices` row. Refused when `NODE_ENV === "production"` (**503**). Does not collect card numbers. A later live sandbox (PayFast / Paystack ITN) should replace this route; do not add those SDKs here.
+
+### `GET /api/billing/invoices` — `company_admin` of current company
+
+Lists this company's invoices, newest first. Totals are integer cents plus ZAR labels.
+
+### `POST /api/billing/cancel` — `company_admin` of current company
+
+Sets subscription status to `cancelled`. A trial ends immediately. An active period stays until `currentPeriodEnd`. The company row and its data stay in place.
 
 ### `GET /api/platform/companies` — `platform` only
 

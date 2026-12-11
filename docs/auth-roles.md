@@ -7,6 +7,12 @@
 | `GET /api/health` | Anyone (no login) |
 | `POST /api/auth/register` | Anyone (no login). Always **400**; open staff signup is closed. |
 | `GET /api/billing/plans` | Anyone (no login). Public ZAR catalog. Starter is selectable; Growth and Business are `comingSoon`. |
+| `GET /api/billing/subscription` | `company_admin` of a company. Plan, status, seats used/limit, next ZAR amount, billing email, VAT number. Staff, managers, and platform are **403**. |
+| `PATCH /api/billing/profile` | `company_admin` of a company. Body `{ billingEmail?, vatNumber? }`. |
+| `POST /api/billing/checkout` | `company_admin` of a company. Quotes `{ planCode }` with 15% VAT. Does not activate the plan. |
+| `POST /api/billing/mock-pay` | `company_admin` of a company, local only. Activates `{ planCode }` and writes a paid invoice. Production **503**. |
+| `GET /api/billing/invoices` | `company_admin` of a company. Same-company invoices only. |
+| `POST /api/billing/cancel` | `company_admin` of a company. Cancels the subscription; the company row stays. |
 | `GET /api/platform/companies` | `platform` only. Returns company status, subscription plan/status, seat limit, and seats used (active + pending_verification company users); does not return leave data. |
 | `POST /api/platform/companies` | `platform` only. Creates a company and pending-verification company admin, then emails the verification link. Defaults to a 14-day Starter trial; `skipTrial: true` activates the selected public plan without payment. |
 | `PATCH /api/platform/companies/:id` | `platform` only. Sets company `status` to `active` or `suspended`. Suspended-company users are denied login and authenticated app access with 403. |
